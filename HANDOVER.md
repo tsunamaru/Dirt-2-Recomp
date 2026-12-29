@@ -91,8 +91,11 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   copies through the guest shadows 0.25, the bridge 0.2.
 - The register locals, the hot file and the buffer ranges apply to every platform; the
   rest is for x86-64 or Windows. Lifter tests: 1346 of 1346, as Windows builds the code and
-  as the others do (`RECOMP_PORTABLE`). macOS, iOS, Android and Switch: compile checks only,
+  as the others do (`RECOMP_PORTABLE`). iOS, Android and Switch: compile checks only,
   not run. **Lift again before building** (`--hot`, new `hooks.txt`).
+- Speed on macOS (measured by the user on an M1 Max, default benchmark: Battersea, 8 cars;
+  resolution and graphics settings not noted): average 69.7 fps before, 100.0 now; minimum
+  59.2 before, 84.0 now. The user tested Windows and macOS and found no issues so far.
 - Unicorn 2.1.1 (lifter tests) does not configure itself under `C:\Program Files`: its
   `configure` needs the compiler's short path, then `create_config` for `config-host.h` and
   `x86_64-softmmu/config-target.h`, and `CONFIG_INT128`.
