@@ -1,13 +1,23 @@
 // OpenAL 1.1 (cdecl) passed through to OpenAL Soft. Devices and contexts are
 // host pointers, so the game gets small handles; strings returned by OpenAL
-// are copied into guest memory once. EAX and EFX are reported unavailable.
+// are copied into guest memory once. EAX is reported unavailable.
+//
+// The game has a mixing mode per device name (f_009DB6E0, f_010008F0): "Rapture3D"
+// is its full one (four reverbs, filters, ambisonic ambience and its own volumes),
+// "Generic Software" a reduced one. A mode counts only when the opened device
+// answers to that name, so ours answers to the one it was opened by.
+#define AL_ALEXT_PROTOTYPES
 #include <AL/al.h>
 #include <AL/alc.h>
+#include <AL/alext.h>
+#include <AL/efx.h>
 
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "../shim.h"
 
@@ -20,6 +30,10 @@ std::unordered_map<uint32_t, void*> g_handles;  // guest handle -> ALCdevice*/AL
 std::unordered_map<void*, uint32_t> g_rev;
 uint32_t g_next = 0x00A10000;
 std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_strings;  // (handle, enum) -> guest string
+std::unordered_map<uint32_t, std::string_view> g_names;       // device handle -> the name it was opened by
+
+// The device names we stand in for.
+constexpr std::string_view kDeviceNames[] = {"Generic Software", "Rapture3D"};
 
 uint32_t to_guest(void* p) {
     if (!p) return 0;
@@ -42,6 +56,7 @@ void forget(uint32_t h) {
         g_rev.erase(it->second);
         g_handles.erase(it);
     }
+    g_names.erase(h);
 }
 
 // Copies a (possibly double-NUL-terminated list) string to guest memory, cached.
@@ -69,10 +84,14 @@ T* p(uint32_t g) {
 }
 
 bool extension_hidden(const char* name) {
-    // EAX and EFX need shim support for their function tables; until then
-    // the game uses plain OpenAL. Rapture3D licensing extensions are absent too.
-    return !name || strncasecmp(name, "EAX", 3) == 0 || strcasecmp(name, "ALC_EXT_EFX") == 0 ||
-           strncasecmp(name, "ALC_EXT_BRS", 11) == 0;
+#if defined(__SWITCH__)
+    // Both modes need EFX; without it the game mixes plain sources. The cost of the
+    // reverbs is not measured there.
+    if (name && strcasecmp(name, "ALC_EXT_EFX") == 0) return true;
+#endif
+    // EAX needs shim support for its function table; the game uses EFX without it.
+    // Rapture3D's licensing extension is absent, as in its unrestricted edition.
+    return !name || strncasecmp(name, "EAX", 3) == 0 || strncasecmp(name, "ALC_EXT_BRS", 11) == 0;
 }
 
 }  // namespace
@@ -80,8 +99,15 @@ bool extension_hidden(const char* name) {
 // ---- ALC ----
 CDECL(openal32, alcOpenDevice) {
     ALCdevice* d = alcOpenDevice(nullptr);  // the default device, whatever name the game asks for
-    rt::log("alcOpenDevice(%s) -> %p", a.str(0) ? a.str(0) : "default", static_cast<void*>(d));
-    return to_guest(d);
+    const char* name = a.str(0);
+    rt::log("alcOpenDevice(%s) -> %p", name ? name : "default", static_cast<void*>(d));
+    const uint32_t h = to_guest(d);
+    for (std::string_view known : kDeviceNames)
+        if (h && name && known == name) {
+            std::lock_guard lk(g_mu);
+            g_names[h] = known;
+        }
+    return h;
 }
 CDECL(openal32, alcCloseDevice) {
     ALCdevice* d = from_guest<ALCdevice>(a[0]);
@@ -90,7 +116,14 @@ CDECL(openal32, alcCloseDevice) {
 }
 CDECL(openal32, alcCreateContext) {
     ALCdevice* d = from_guest<ALCdevice>(a[0]);
-    ALCcontext* context = d ? alcCreateContext(d, p<const ALCint>(a[1])) : nullptr;
+    // The game's attributes (pairs, 0 ends them) and one more: on headphones OpenAL Soft
+    // filters the whole output to sound like speakers in a room (HRTF) unless told not to.
+    // The original's output has no such filter, and it dulls everything, music too.
+    std::vector<ALCint> attributes;
+    for (const ALCint* pair = p<const ALCint>(a[1]); pair && *pair; pair += 2)
+        attributes.insert(attributes.end(), pair, pair + 2);
+    attributes.insert(attributes.end(), {ALC_HRTF_SOFT, ALC_FALSE, 0});
+    ALCcontext* context = d ? alcCreateContext(d, attributes.data()) : nullptr;
 #if defined(DIRT2_SWITCH_DXVK)
     rt::log("alcCreateContext(%p) -> %p", static_cast<void*>(d), static_cast<void*>(context));
 #endif
@@ -118,6 +151,12 @@ CDECL(openal32, alcGetIntegerv) {
 CDECL(openal32, alcGetString) {
     ALCdevice* d = from_guest<ALCdevice>(a[0]);
     const ALCenum e = ALCenum(a[1]);
+    std::string_view name;
+    if (d && e == ALC_DEVICE_SPECIFIER) {
+        std::lock_guard lk(g_mu);
+        if (auto it = g_names.find(a[0]); it != g_names.end()) name = it->second;
+    }
+    if (!name.empty()) return guest_string(a[0], uint32_t(e), name.data(), false);
     const bool list = !d && (e == ALC_DEVICE_SPECIFIER || e == 0x1013 /*ALC_ALL_DEVICES_SPECIFIER*/ ||
                              e == ALC_CAPTURE_DEVICE_SPECIFIER);
     return guest_string(a[0], uint32_t(e), alcGetString(d, e), list);
@@ -141,8 +180,9 @@ CDECL(openal32, alIsExtensionPresent) {
 }
 CDECL(openal32, alGetEnumValue) { return uint32_t(alGetEnumValue(a.str(0))); }
 CDECL(openal32, alGetProcAddress) {
-    rt::log("alGetProcAddress(%s): not provided", a.str(0) ? a.str(0) : "");
-    return 0;
+    const uint32_t fn = a.str(0) ? resolve_export("openal32", a.str(0), 0) : 0;
+    if (!fn) rt::log("alGetProcAddress(%s): not provided", a.str(0) ? a.str(0) : "");
+    return fn;
 }
 CDECL(openal32, alDopplerFactor) {
     alDopplerFactor(f(a[0]));
@@ -218,5 +258,62 @@ CDECL(openal32, alSourceQueueBuffers) {
 }
 CDECL(openal32, alSourceUnqueueBuffers) {
     alSourceUnqueueBuffers(ALuint(a[0]), ALsizei(a[1]), p<ALuint>(a[2]));
+    return 0;
+}
+
+// ---- EFX, which the game gets through alGetProcAddress ----
+CDECL(openal32, alGenEffects) {
+    alGenEffects(ALsizei(a[0]), p<ALuint>(a[1]));
+    return 0;
+}
+CDECL(openal32, alDeleteEffects) {
+    alDeleteEffects(ALsizei(a[0]), p<const ALuint>(a[1]));
+    return 0;
+}
+CDECL(openal32, alIsEffect) { return alIsEffect(ALuint(a[0])); }
+CDECL(openal32, alEffecti) {
+    alEffecti(ALuint(a[0]), ALenum(a[1]), ALint(a[2]));
+    return 0;
+}
+CDECL(openal32, alEffectf) {
+    alEffectf(ALuint(a[0]), ALenum(a[1]), f(a[2]));
+    return 0;
+}
+CDECL(openal32, alEffectfv) {
+    alEffectfv(ALuint(a[0]), ALenum(a[1]), p<const ALfloat>(a[2]));
+    return 0;
+}
+CDECL(openal32, alGenFilters) {
+    alGenFilters(ALsizei(a[0]), p<ALuint>(a[1]));
+    return 0;
+}
+CDECL(openal32, alDeleteFilters) {
+    alDeleteFilters(ALsizei(a[0]), p<const ALuint>(a[1]));
+    return 0;
+}
+CDECL(openal32, alIsFilter) { return alIsFilter(ALuint(a[0])); }
+CDECL(openal32, alFilteri) {
+    alFilteri(ALuint(a[0]), ALenum(a[1]), ALint(a[2]));
+    return 0;
+}
+CDECL(openal32, alFilterf) {
+    alFilterf(ALuint(a[0]), ALenum(a[1]), f(a[2]));
+    return 0;
+}
+CDECL(openal32, alGenAuxiliaryEffectSlots) {
+    alGenAuxiliaryEffectSlots(ALsizei(a[0]), p<ALuint>(a[1]));
+    return 0;
+}
+CDECL(openal32, alDeleteAuxiliaryEffectSlots) {
+    alDeleteAuxiliaryEffectSlots(ALsizei(a[0]), p<const ALuint>(a[1]));
+    return 0;
+}
+CDECL(openal32, alIsAuxiliaryEffectSlot) { return alIsAuxiliaryEffectSlot(ALuint(a[0])); }
+CDECL(openal32, alAuxiliaryEffectSloti) {
+    alAuxiliaryEffectSloti(ALuint(a[0]), ALenum(a[1]), ALint(a[2]));
+    return 0;
+}
+CDECL(openal32, alAuxiliaryEffectSlotf) {
+    alAuxiliaryEffectSlotf(ALuint(a[0]), ALenum(a[1]), f(a[2]));
     return 0;
 }

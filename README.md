@@ -10,7 +10,7 @@ The game's own code is lifted mechanically. Windows, DirectX, OpenAL, Bink and G
 | Direct3D 11 (Switch / Android) | DXVK → Vulkan (NVK on Switch; device driver on Android) |
 | Direct3D 11 / 9 (Windows) | The system's own Direct3D |
 | Direct3D 9 (Apple fallback) | DXVK (d3d9) → Vulkan → MoltenVK → Metal |
-| OpenAL / Rapture3D | OpenAL Soft |
+| OpenAL / Rapture3D | OpenAL Soft, with the game in its Rapture3D mode (not on Switch) |
 | XInput / DirectInput | SDL3 gamepad, keyboard fallback, and automatic touch controller |
 | Win32 window and messages | SDL3 |
 | Bink 1 video | FFmpeg `bink` / `binkaudio` |

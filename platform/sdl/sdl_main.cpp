@@ -20,7 +20,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <thread>
 
@@ -29,6 +32,7 @@
 #include "recomp/startup_trace.h"
 #include "../../shims/frontend/cheats.h"
 #include "../../shims/misc/driver_handbrake.h"
+#include "../../shims/misc/gravel_hits.h"
 #include "../../shims/misc/replay_ring.h"
 #include "../../shims/vfs.h"
 
@@ -386,6 +390,27 @@ void normalise_resolution(const std::string& path) {
     }
 }
 
+#if !defined(__SWITCH__)  // not offered there
+// Settings saved while Rapture3D's mixing mode was not offered (shims/audio/openal.cpp)
+// hold the game's fallback, not a choice: the mode the game starts with returns. The
+// game lists what it found beside them, so this happens once and the sound menu's
+// choice stays.
+void restore_rapture3d(const std::string& path) {
+    auto read = [](const std::filesystem::path& file) {
+        std::ifstream in(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    constexpr std::string_view software = "<audio mixing=\"software\"";
+    std::string xml = read(path);
+    const size_t at = xml.find(software);
+    if (at == std::string::npos) return;
+    const std::string found = read(std::filesystem::path(path).replace_filename("hardware_settings_info.xml"));
+    if (found.find("<unsupported type=\"rapture3D\"") == std::string::npos) return;
+    xml.replace(at, software.size(), "<audio mixing=\"rapture3D\"");
+    if (std::ofstream out(path, std::ios::binary); out << xml) rt::log("audio: Rapture3D mixing mode restored");
+}
+#endif
+
 // MetalFX on/off is the graphics menu's METALFX row (the aspect ratio row),
 // saved in the game's hardware settings (shims/frontend/menu_patch.cpp).
 void read_metalfx_setting(const std::string& path) {
@@ -420,6 +445,9 @@ void* game_main(void*) {
     // the data folder). On this thread so the main thread can show a dialog.
     platform::cloud_saves_start(g_saves_dir);
     normalise_resolution(g_hw_config);
+#if !defined(__SWITCH__)
+    restore_rapture3d(g_hw_config);
+#endif
     if (platform::metalfx_supported()) {
         read_metalfx_setting(g_hw_config);
         rt::log("metalfx: %s", platform::metalfx_enabled() ? "on" : "off");
@@ -936,6 +964,7 @@ int main(int argc, char** argv) {
     shim::install_cheats();
     shim::install_replay_ring();
     shim::install_driver_handbrake();
+    shim::install_gravel_hits();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();

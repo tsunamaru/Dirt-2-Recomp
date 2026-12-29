@@ -43,6 +43,35 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   the first frame of the pull; `shims/misc/driver_handbrake.cpp` moves it past that.
   Checked on Windows at 137 fps: 26 false releases without it, none with it;
   confirmed by the user.
+- User report: all sound was flat next to the original, music too. Cause: on a device that
+  Windows calls headphones, OpenAL Soft filters the whole output (HRTF). The original has
+  no such filter; `alcCreateContext` now asks for none (`ALC_HRTF_SOFT` false). Measured on
+  the user's headphones, engine rev after Enter on the title screen: 7-10 dB too little at
+  40-100 Hz before, within 1.6 dB of the original in every band now; the user confirms it
+  sounds like the original. Compare sound on the
+  device the user listens on: recordings on speakers did not show it.
+- Two more differences found on the way. The port reported no EFX and no
+  Rapture3D device, so the game ran its reduced "software" mode: no reverb, no filters,
+  its own quieter volumes. `shims/audio/openal.cpp` now passes EFX through and answers to
+  the device names the game looks for, so it starts in its full Rapture3D mode (four
+  reverbs, ambisonic ambience), still mixed by OpenAL Soft. Not offered on Switch (cost
+  not measured). Settings saved as "software" before that return to Rapture3D once
+  (`restore_rapture3d`); the sound menu's driver row still chooses. Measured idling at the
+  start line: side signal 25 dB below the centre before, 15-17 dB now.
+  To compare with the original, start that as `dirt2_game.exe`: the PC's Rapture3D game
+  edition refuses other program names (`dirt2_game_nolauncher.exe`) without an error, and
+  the game then falls back to generic OpenAL.
+- The other one: both games were recorded in the same benchmark race (every OpenAL call
+  and the output). Mixer, engine and surface sounds match; the
+  gravel hits (bank `sfc_kickup`) were at a fifth. Each wheel rolls for one hit per sound
+  update, whatever its length: the original runs at about 400 fps, the port at 105-145.
+  `shims/misc/gravel_hits.cpp` adds the rolls of a 400 Hz update: 5,350 hits in the
+  original, 1,087 before, 4,753 now; treble within 0.5 dB. Other per-update constants
+  (engine jitter and smoothing in 009E62E0, 009F5E80, 009F6D80) are unchanged.
+  Open: the port plays more crowd loops at once than the original (2-3 dB more crowd) and
+  fewer of the quiet London ambience clips; the crowds themselves are the same.
+- The Software mix is 3-4 dB quieter than what the original plays when it only offers
+  Software (it keeps the Rapture volumes then).
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)
