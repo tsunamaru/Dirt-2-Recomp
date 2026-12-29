@@ -397,6 +397,34 @@ if(EXISTS "${DIRT2_GENERATED_DIR}/sources.txt")
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${DIRT2_PIPELINE_DATA_DIR}/dxmt" $<TARGET_FILE_DIR:dirt2>/dxmt)
   endif()
   endif()  # Apple
+
+  # PlayStation button icons, from the player's own copy of the PS3 disc. They ship
+  # next to the executable (in the bundle on iOS) and are game data: never committed,
+  # and such a build is not for sharing. The Switch has no PlayStation controllers.
+  set(_ps3_default "${CMAKE_SOURCE_DIR}/BLES00673")
+  set(DIRT2_PS3_DIR "${_ps3_default}" CACHE PATH "PS3 disc copy (the folder with PS3_GAME) for PlayStation button icons")
+  set(_ps3_archive "${DIRT2_PS3_DIR}/PS3_GAME/USRDIR/ps3_000.nfs")
+  if(NOT DIRT2_SWITCH AND DIRT2_PS3_DIR AND EXISTS "${_ps3_archive}")
+    message(STATUS "PlayStation button icons from ${DIRT2_PS3_DIR}")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_icon_script "${CMAKE_SOURCE_DIR}/tools/scripts/ps3_button_icons.py")
+    set(_icons "${CMAKE_CURRENT_BINARY_DIR}/ps3/playstation_buttons.bin")
+    add_custom_command(OUTPUT "${_icons}"
+      COMMAND "${Python3_EXECUTABLE}" "${_icon_script}" "${DIRT2_PS3_DIR}" "${_icons}"
+      DEPENDS "${_icon_script}" "${_ps3_archive}" VERBATIM)
+    add_custom_target(dirt2_button_icons DEPENDS "${_icons}")
+    add_dependencies(dirt2 dirt2_button_icons)
+    set_property(TARGET dirt2 APPEND PROPERTY LINK_DEPENDS "${_icons}")
+    add_custom_command(TARGET dirt2 POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_icons}" $<TARGET_FILE_DIR:dirt2> VERBATIM)
+  else()
+    if(DIRT2_PS3_DIR AND NOT DIRT2_PS3_DIR STREQUAL _ps3_default AND NOT DIRT2_SWITCH)
+      message(WARNING "DIRT2_PS3_DIR: no ${_ps3_archive}, building without PlayStation button icons")
+    endif()
+    # Not left over from a build that had them.
+    add_custom_command(TARGET dirt2 POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE_DIR:dirt2>/playstation_buttons.bin VERBATIM)
+  endif()
 else()
   message(STATUS "generated/sources.txt not found: run 'recomp lift' to enable the dirt2 target")
 endif()

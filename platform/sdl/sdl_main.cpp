@@ -33,6 +33,7 @@ namespace shim {
 void post_message(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 void install_resolution_labels();
 void install_menu_patches(bool metalfx_row);
+void install_button_icons();
 int read_metalfx_setting(const std::string& path);
 }
 
@@ -928,6 +929,7 @@ int main(int argc, char** argv) {
 #endif
     shim::install_resolution_labels();
     shim::install_menu_patches(platform::metalfx_supported());
+    shim::install_button_icons();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();

@@ -61,6 +61,8 @@ with zipfile.ZipFile(work/'base.apk', 'a', zipfile.ZIP_STORED) as z:
     for name in libs:
         z.write(native/name, 'lib/arm64-v8a/'+name)
     z.write(root/'third_party/SDL_GameControllerDB/gamecontrollerdb.txt', 'assets/gamecontrollerdb.txt')
+    icons = root/'build/android-arm64/playstation_buttons.bin'  # built with DIRT2_PS3_DIR
+    if icons.exists(): z.write(icons, 'assets/playstation_buttons.bin')
     for name in ['LICENSE', 'COPYING']:
         file = root/'build/src/dxvk-android'/name
         if file.exists(): z.write(file, 'assets/DXVK-'+name)

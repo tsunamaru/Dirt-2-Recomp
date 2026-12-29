@@ -6,6 +6,7 @@
 #   DiRT2.app/Contents/Resources/gamecontrollerdb.txt   SDL gamepad mappings
 #   DiRT2.app/Contents/Resources/dirt2.{dxvk.*,pipelines,dxmt-pipelines}, dxmt/
 #                                                     pipeline warm-up data, if build/pipelines has it
+#   DiRT2.app/Contents/Resources/playstation_buttons.bin  if built with DIRT2_PS3_DIR (game data: don't share)
 #   DiRT2.app/Contents/Resources/dirt2.icns           from the game's dirt2.ico, if found
 # Game data is not included: the app looks for a "Dirt 2" folder next to itself,
 # then the folder chosen last time, then asks (platform/sdl/sdl_main.cpp).
@@ -37,6 +38,8 @@ if otool -L "$APP/Contents/MacOS/dirt2" | grep -q libdxmt-native; then
 fi
 
 cp "$ROOT/third_party/SDL_GameControllerDB/gamecontrollerdb.txt" "$APP/Contents/Resources/"
+ICONS=$(dirname "$BIN")/playstation_buttons.bin
+if [ -f "$ICONS" ]; then cp "$ICONS" "$APP/Contents/Resources/"; fi
 for f in dirt2.dxvk.bin dirt2.dxvk.lut dirt2.pipelines dirt2.dxmt-pipelines; do
     if [ -f "$ROOT/build/pipelines/$f" ]; then cp "$ROOT/build/pipelines/$f" "$APP/Contents/Resources/"; fi
 done

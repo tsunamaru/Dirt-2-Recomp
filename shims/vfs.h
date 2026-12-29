@@ -7,6 +7,7 @@
 // systems (iOS). Paths the game sees use backslashes and a drive letter.
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace vfs {
@@ -25,8 +26,8 @@ std::string full_path(const std::string& win);
 // Host path for a Windows path; existing components resolved case-insensitively.
 std::string host_path(const std::string& win);
 // Serves host_file in place of a game-folder file ("system/states.bin"), so
-// patched copies never touch the game folder.
-void set_override(const std::string& install_relative, const std::string& host_file);
+// patched copies never touch the game folder. With wanted, each lookup asks it first.
+void set_override(const std::string& install_relative, const std::string& host_file, std::function<bool()> wanted = nullptr);
 // Notifies the case cache that a directory's contents changed.
 void invalidate(const std::string& host_dir);
 

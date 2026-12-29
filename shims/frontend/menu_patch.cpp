@@ -19,12 +19,25 @@
 //
 // states.bin is the compiled frontend XML; tools/scripts/states_bin.py
 // documents the format and dumps it.
+//
+// PlayStation button icons: a build with the player's own PS3 disc copy
+// (DIRT2_PS3_DIR) has playstation_buttons.bin next to the executable, written by
+// tools/scripts/ps3_button_icons.py. frontend/b_persistent.pssg gets those icons in
+// place of the Xbox ones, for a PlayStation controller.
+//
+// Its name: the controls menu's preset for all XInput pads is "Xbox 360 Controller".
+// With a PlayStation controller the localisation lookup answers that one's name.
+#include <SDL3/SDL.h>
+
 #include <cstdint>
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -41,6 +54,7 @@ constexpr uint32_t kTag = 0x72522200;
 // The row's title id; the game's localisation lookup (hooked below) answers it.
 constexpr const char* kMetalFxTitle = "lng_metalfx_combo_title";
 constexpr const char* kMetalFxText = "METALFX";  // the menu's titles are capitals
+constexpr const char* kXInputPreset = "lng_controls_preset_xinput";  // "Xbox 360 Controller"
 uint32_t g_metalfx_text = 0;  // guest copy of kMetalFxText once the row is installed
 
 std::string read_file(const std::string& path) {
@@ -284,14 +298,112 @@ void install_menu_patches(bool metalfx_row) {
     rt::log("menu: MetalFX row added to the graphics options");
 }
 
+namespace {
+
+// playstation_buttons.bin: one record per icon, a texture's id and its new image
+// (DXT5, 32x32 then 16x16), which is as large as the one it replaces.
+constexpr size_t kIconId = 32, kIconImage = 1024 + 256;
+
+std::string big_endian(uint32_t v) {
+    return {char(v >> 24), char(v >> 16), char(v >> 8), char(v)};
+}
+
+// In a PSSG bundle a texture's id (after its length) comes shortly before its image
+// node: type, size, attribute bytes (none), data.
+bool replace_icons(std::string& bundle, const std::string& icons) {
+    for (size_t o = 0; o < icons.size(); o += kIconId + kIconImage) {
+        const std::string id = icons.substr(o, kIconId).c_str();
+        const size_t at = bundle.find(big_endian(uint32_t(id.size())) + id);
+        if (id.empty() || at == std::string::npos) return false;
+        const size_t node = bundle.find(big_endian(4 + kIconImage) + big_endian(0), at);
+        if (node == std::string::npos || node - at > 512 || node + 8 + kIconImage > bundle.size()) return false;
+        bundle.replace(node + 8, kIconImage, icons, o + kIconId, kIconImage);
+    }
+    return true;
+}
+
+// The first controller's type; no answer without controllers.
+std::optional<SDL_GamepadType> first_pad() {
+    int count = 0;
+    SDL_JoystickID* pads = SDL_GetGamepads(&count);
+    const SDL_JoystickID first = pads && count > 0 ? pads[0] : 0;
+    SDL_free(pads);
+    if (!first) return std::nullopt;
+    return SDL_GetGamepadTypeForID(first);
+}
+
+// The controls menu's name for a PlayStation controller, null for any other type.
+const char* playstation_name(std::optional<SDL_GamepadType> type) {
+    switch (type.value_or(SDL_GAMEPAD_TYPE_UNKNOWN)) {
+        case SDL_GAMEPAD_TYPE_PS3: return "DUALSHOCK 3 Controller";
+        case SDL_GAMEPAD_TYPE_PS4: return "DUALSHOCK 4 Controller";
+        case SDL_GAMEPAD_TYPE_PS5: return "DualSense Controller";
+        default: return nullptr;
+    }
+}
+
+// Guest copy of the connected PlayStation controller's name, or 0. The copies stay,
+// as the menus keep the pointers.
+uint32_t pad_name_text() {
+    const char* name = playstation_name(first_pad());
+    if (!name) return 0;
+    static std::mutex mu;
+    static std::map<std::string, uint32_t> copies;
+    std::lock_guard lk(mu);
+    uint32_t& copy = copies[name];
+    if (!copy) copy = rt::guest_strdup(name);
+    return copy;
+}
+
+}  // namespace
+
+// The game loads the bundle once, some seconds after launch, and keeps its icons.
+// The controller is looked up then, as iOS reports them late; if there is none, one
+// seen at launch counts (Windows lists a sleeping Bluetooth pad only until it is used).
+// DIRT2_BUTTON_ICONS=playstation or xbox decides instead of the controller.
+void install_button_icons() {
+    const char* choice = std::getenv("DIRT2_BUTTON_ICONS");
+    const char* base = SDL_GetBasePath();
+    if (!base || (choice && std::strcmp(choice, "playstation") != 0)) return;
+    // SDL also reads it from Android's assets.
+    size_t size = 0;
+    void* data = SDL_LoadFile((std::string(base) + "playstation_buttons.bin").c_str(), &size);
+    const std::string icons(static_cast<const char*>(data), data ? size : 0);
+    SDL_free(data);
+    if (icons.empty()) return;
+    constexpr const char* kBundle = "frontend/b_persistent.pssg";
+    std::string bundle = read_file(vfs::host_path(std::string(vfs::kInstallDir) + "\\" + kBundle));
+    const std::string dir = vfs::data_dir() + "/overlay", out = dir + "/b_persistent.pssg";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (icons.size() % (kIconId + kIconImage) || !replace_icons(bundle, icons) || !write_file(out, bundle)) {
+        rt::log("menu: cannot install the PlayStation button icons");
+        return;
+    }
+    vfs::set_override(kBundle, out, [forced = choice != nullptr, at_launch = first_pad()] {
+        static const bool use = [&] {  // the same answer for every lookup
+            const auto pad = first_pad();
+            const bool playstation = forced || playstation_name(pad ? pad : at_launch);
+            rt::log("menu: %s button icons", playstation ? "PlayStation" : "Xbox");
+            return playstation;
+        }();
+        return use;
+    });
+}
+
 // Localisation lookup, thiscall (table, const char* id) -> text or 0, ret 4.
 extern "C" void f_01161960_orig(X86* c);
 extern "C" void f_01161960(X86* c) {
-    const uint32_t id = rd32(c->esp + 4);
-    if (g_metalfx_text && id && std::strcmp(reinterpret_cast<const char*>(rt::host_ptr(id)), kMetalFxTitle) == 0) {
-        c->eax = g_metalfx_text;
-        c->esp += 8;
-        return;
+    if (const uint32_t p = rd32(c->esp + 4)) {
+        const char* id = reinterpret_cast<const char*>(rt::host_ptr(p));
+        const uint32_t text = std::strcmp(id, kMetalFxTitle) == 0    ? g_metalfx_text
+                              : std::strcmp(id, kXInputPreset) == 0 ? pad_name_text()
+                                                                    : 0;
+        if (text) {
+            c->eax = text;
+            c->esp += 8;
+            return;
+        }
     }
     f_01161960_orig(c);
 }

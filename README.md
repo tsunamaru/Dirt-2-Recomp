@@ -123,6 +123,19 @@ xcrun devicectl device install app --device <device id> build/ios/dirt2.app
 
 **Copy the game data once.** In Finder, select the device, open the **Files** tab, and drag the game folder (the one with `dirt2_game.exe`) onto **DiRT 2**. On the device itself, the Files app shows the same folder under **On My iPhone** / **On My iPad**. After that, launch DiRT 2 from the home screen. A controller is recommended.
 
+### PlayStation button icons (optional)
+
+The PC version only has Xbox button icons. If you have a copy of the PS3 disc, the build can take the PlayStation ones from it. Put the disc folder (the one with `PS3_GAME` in it) at `BLES00673` in the repository, or give its location when you configure:
+
+```bash
+cmake --preset <preset> -DDIRT2_PS3_DIR="<PS3 disc folder>"
+```
+
+The game shows them when the first controller is a PlayStation one as it starts. `DIRT2_BUTTON_ICONS=playstation` or `DIRT2_BUTTON_ICONS=xbox` decides instead.
+
+- **Platforms:** Windows, macOS, iOS and Android; so far only checked on Windows. The Switch builds ignore the option.
+- **Don't share such a build:** the icons are game data. To build without them again, configure with `-DDIRT2_PS3_DIR=` and rebuild.
+
 ### Prebuilt binaries (GitHub Actions)
 
 `.github/workflows/build.yml` builds macOS, iOS, Android, Switch and Switch 2 on demand through **Actions → Build → Run workflow**.

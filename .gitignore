@@ -4,6 +4,8 @@
 *.pssg
 *.bik
 *.nfs
+/BLES00673/
+playstation_buttons.bin
 
 # Build output
 /build/

@@ -42,6 +42,8 @@ cmake --preset windows-x64
 cmake --build --preset windows-x64
 ```
 
+For PlayStation button icons in the menus, see [README.md](../README.md#playstation-button-icons-optional).
+
 `dirt2.exe` needs no DLLs beyond Windows' own; keep `gamecontrollerdb.txt` next to
 it. It is over 1 GB because of its debug information: `llvm-strip` takes a copy down
 to about 130 MB, but keep the original to read crash reports.

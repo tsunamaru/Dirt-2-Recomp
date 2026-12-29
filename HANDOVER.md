@@ -19,6 +19,12 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   one fixed start-screen speech line (the game plays three for the country "USA",
   one elsewhere; the port always said "GBR").
 - User check: a DualSense works over USB and Bluetooth.
+- PlayStation button icons (README): with `DIRT2_PS3_DIR` the build takes the 18
+  pictures from the user's PS3 disc copy and ships `playstation_buttons.bin` next to
+  the executable; `install_button_icons` puts them into an overlay copy of
+  `frontend/b_persistent.pssg`. Checked on Windows only.
+- The controls menu names a connected PlayStation controller ("DualSense Controller")
+  instead of "Xbox 360 Controller", through the localisation hook; no PS3 disc needed.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)

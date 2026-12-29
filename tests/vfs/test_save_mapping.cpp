@@ -27,6 +27,11 @@ int main() {
     assert(vfs::host_path("C:/Dirt2/system/workerMap8Core.xml") == stock_map);
     assert(vfs::host_path(win+"hardwaresettings/config.xml") == data+"/C/Users/Player/Documents/My Games/DiRT2/hardwaresettings/config.xml");
     assert(vfs::host_path(win+"savegame/profile/save.dat") == original+"/profile/save.dat");
+    bool wanted = false;
+    vfs::set_override("system/test.bin", "/optional", [&] { return wanted; });
+    assert(vfs::host_path("C:/Dirt2/system/test.bin") == "/game/system/test.bin");
+    wanted = true;
+    assert(vfs::host_path("C:/Dirt2/system/test.bin") == "/optional");
     vfs::set_save_dir("");
     assert(vfs::host_path(win+"savegame/a").starts_with(data+"/C/"));
 }
