@@ -15,6 +15,7 @@
 #include <string>
 
 #include "recomp/host.h"
+#include "recomp/host_lock.h"
 
 #if defined(_WIN32)
 // The Direct3D bridges include windows.h: its error macros hold the same values

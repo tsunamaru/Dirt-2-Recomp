@@ -4,7 +4,12 @@ import subprocess
 import sys
 import tempfile
 
-source = pathlib.Path(sys.argv[1]).read_text()
+# The locks behind the code under test (recomp/host_lock.h).
+root = pathlib.Path(__file__).resolve().parents[2]
+locks = [f"-I{root / 'runtime/include'}"]
+if sys.platform == "win32":
+    locks.append(str(root / "runtime/src/host_lock_win.cpp"))
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 table = source[source.index('struct alignas(64) HandleBucket'):source.index('}  // namespace\n\nvoid register_shim')]
 body = source[source.index('uint32_t handle_new('):source.index('// ---- strings ----')]
 harness = r"""
@@ -16,6 +21,7 @@ harness = r"""
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include "recomp/host_lock.h"
 struct KObject { unsigned tag; };
 """ + table + body + r"""
 int main() {
@@ -56,5 +62,5 @@ with tempfile.TemporaryDirectory() as tmp:
     exe = path.with_suffix('')
     sdk = ['-isysroot', sys.argv[3]] if len(sys.argv) > 3 and sys.argv[3] else []
     subprocess.run([sys.argv[2], *sdk, '-D__SWITCH2__', '-std=c++20', '-pthread', '-UNDEBUG',
-                    str(path), '-o', str(exe)], check=True)
+                    *locks, str(path), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True, timeout=20)

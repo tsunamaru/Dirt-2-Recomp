@@ -4,7 +4,12 @@ import subprocess
 import sys
 import tempfile
 
-source = pathlib.Path(sys.argv[1]).read_text()
+# The locks behind the code under test (recomp/host_lock.h).
+root = pathlib.Path(__file__).resolve().parents[2]
+locks = [f"-I{root / 'runtime/include'}"]
+if sys.platform == "win32":
+    locks.append(str(root / "runtime/src/host_lock_win.cpp"))
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 body = source[source.index("struct WaitSample {"):source.index("// ---- critical sections:")]
 harness = r"""
 #include <algorithm>
@@ -17,6 +22,7 @@ harness = r"""
 #include <span>
 #include <thread>
 #include <vector>
+#include "recomp/host_lock.h"
 using Clock = std::chrono::steady_clock;
 namespace rt { uint32_t current_thread_id() { return 7; } }
 struct KObject {
@@ -121,5 +127,5 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text(harness)
     exe = path.with_suffix('')
     sdk = ['-isysroot', sys.argv[3]] if len(sys.argv) > 3 and sys.argv[3] else []
-    subprocess.run([sys.argv[2], *sdk, '-std=c++20', '-pthread', '-UNDEBUG', str(path), '-o', str(exe)], check=True)
+    subprocess.run([sys.argv[2], *sdk, '-std=c++20', '-pthread', '-UNDEBUG', *locks, str(path), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True, timeout=15)

@@ -45,7 +45,7 @@ std::string lower(std::string s) {
 // A close invalidates only the cache slots for its bucket. A weak hit
 // cannot keep a closed object alive or resurrect a duplicated handle.
 struct alignas(64) HandleBucket {
-    std::mutex mu;
+    rt::Mutex mu;
     std::atomic<uint64_t> revision{0};
     std::unordered_map<uint32_t, std::shared_ptr<KObject>> objects;
 };

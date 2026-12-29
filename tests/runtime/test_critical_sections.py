@@ -4,7 +4,12 @@ import subprocess
 import sys
 import tempfile
 
-source = pathlib.Path(sys.argv[1]).read_text()
+# The locks behind the code under test (recomp/host_lock.h).
+root = pathlib.Path(__file__).resolve().parents[2]
+locks = [f"-I{root / 'runtime/include'}"]
+if sys.platform == "win32":
+    locks.append(str(root / "runtime/src/host_lock_win.cpp"))
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 registry = source.split("// ---- critical sections: host mutex index", 1)[1]
 registry = registry[registry.index("struct HostCS"):].split("// ---- TLS slots:", 1)[0]
 harness = r'''
@@ -14,6 +19,7 @@ harness = r'''
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include "recomp/host_lock.h"
 #include <thread>
 #include <vector>
 static uint32_t memory[1024]{};
@@ -76,6 +82,6 @@ with tempfile.TemporaryDirectory() as tmp:
     exe = pathlib.Path(tmp) / "critical_sections"
     cpp.write_text(harness)
     sdk = ["-isysroot", sys.argv[3]] if len(sys.argv) > 3 and sys.argv[3] else []
-    subprocess.run([sys.argv[2], *sdk, "-std=c++20", "-pthread", "-UNDEBUG", str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([sys.argv[2], *sdk, "-std=c++20", "-pthread", "-UNDEBUG", *locks, str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True, timeout=10)
 print("Critical-section generation regression passed")

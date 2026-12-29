@@ -38,10 +38,10 @@ struct Waiter {
     // Accessed only under the single object's mutex. A second signal
     // before reacquisition changes object state but needs no second syscall.
     bool notified = false;
-    std::condition_variable cv;
+    rt::Condition cv;
     // A single-object wait sleeps directly on the object's mutex.
     // Multi-object waits have a private gate for the transition to sleep.
-    std::mutex* gate = nullptr;
+    rt::Mutex* gate = nullptr;
     void notify() {
         if (gate) {
             std::lock_guard lk(*gate);
@@ -60,7 +60,7 @@ struct Waiter {
 
 struct Waitable : KObject {
     using KObject::KObject;
-    std::mutex mu;
+    rt::Mutex mu;
     std::vector<Waiter*> waiters;
     void wake(uint32_t available = UINT32_MAX) {
         // A multi-wait might consume another object or still need more
@@ -134,7 +134,7 @@ constexpr uint32_t WAIT_TIMEOUT = 0x102, WAIT_FAILED = 0xFFFFFFFF, INFINITE = 0x
 // one-object wait uses just one stack slot, including on the polling path.
 using WaitRef = std::shared_ptr<Waitable>;
 template<class Locks>
-uint32_t wait_locked(std::span<WaitRef> objs, bool all, uint32_t timeout_ms, Locks& locks, std::mutex* gate, WaitSample* sample = nullptr) {
+uint32_t wait_locked(std::span<WaitRef> objs, bool all, uint32_t timeout_ms, Locks& locks, rt::Mutex* gate, WaitSample* sample = nullptr) {
     const uint32_t tid = rt::current_thread_id();
     const auto end = (timeout_ms == INFINITE || !timeout_ms) ? Clock::time_point::max() : Clock::now() + std::chrono::milliseconds(timeout_ms);
     std::optional<Waiter> self;
@@ -170,11 +170,11 @@ uint32_t wait_locked(std::span<WaitRef> objs, bool all, uint32_t timeout_ms, Loc
             self->sample = sample;
             for (auto& o : objs) o->waiters.push_back(&*self);
         }
-        auto sleep = [&](std::unique_lock<std::mutex>& lock) {
+        auto sleep = [&](std::unique_lock<rt::Mutex>& lock) {
             if (wake == Clock::time_point::max()) self->cv.wait(lock);
             else self->cv.wait_until(lock, wake);
         };
-        if constexpr (std::is_same_v<Locks, std::mutex>) {
+        if constexpr (std::is_same_v<Locks, rt::Mutex>) {
             if (sample) *sample = {};
             self->notified = false;
             sleep(lk);
@@ -203,7 +203,7 @@ uint32_t wait_multiple(std::span<WaitRef> objs, bool all, uint32_t timeout_ms) {
     for (auto& obj : objs) locks.items[locks.count++] = obj.get();
     std::sort(locks.items, locks.items + locks.count, std::less<Waitable*>{});
     locks.count = std::unique(locks.items, locks.items + locks.count) - locks.items;
-    std::mutex gate;
+    rt::Mutex gate;
     return wait_locked(objs, all, timeout_ms, locks, &gate);
 }
 
@@ -246,10 +246,10 @@ uint32_t modify(uint32_t h, F&& f, bool notify = true) {
 // and can block rendering forever. Old mutex generations remain alive for any
 // thread that already obtained a reference to them.
 struct HostCS {
-    std::recursive_mutex m;
+    rt::RecursiveMutex m;
 };
 constexpr uint32_t kMaxCS = 1u << 16;
-std::mutex g_cs_mu;
+rt::Mutex g_cs_mu;
 std::atomic<HostCS*> g_cs[kMaxCS];
 std::atomic<uint32_t> g_cs_count{0};
 uint32_t g_cs_owner[kMaxCS];         // guest CRITICAL_SECTION address per slot (under g_cs_mu)
@@ -534,7 +534,8 @@ STDCALL(kernel32, GetCurrentThread, 0) { return kCurrentThread; }
 
 // ---- critical sections ----
 STDCALL(kernel32, InitializeCriticalSection, 1) {
-    if (shim::debug_env("DIRT2_LOG_CS")) rt::log("InitializeCriticalSection(%08X) from %08X", a[0], rd32(c->esp));
+    static const bool log_cs = shim::debug_env("DIRT2_LOG_CS") != nullptr;
+    if (log_cs) rt::log("InitializeCriticalSection(%08X) from %08X", a[0], rd32(c->esp));
     cs_init(a[0]);
     return 0;
 }

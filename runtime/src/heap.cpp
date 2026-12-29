@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "recomp/host.h"
+#include "recomp/host_lock.h"
 
 namespace rt {
 
@@ -27,7 +28,7 @@ struct Header {
 };
 constexpr uint32_t kMagic = 0x48454150;  // "HEAP"
 
-std::mutex g_mu;
+rt::Mutex g_mu;
 std::vector<uint32_t> g_class_size;
 std::vector<uint32_t> g_free;  // head of each class's free list (guest address of header)
 uint32_t g_slab_cur = 0, g_slab_end = 0;
