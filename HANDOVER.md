@@ -37,6 +37,12 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `shims/misc/replay_ring.cpp` makes it 64 MB (16 on phones and Switch), so the game's own
   10 s limits decide. Checked on Windows at 70-110 fps, also with the ring full, and by
   the user after a real crash.
+- Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
+  handbrake and letting go, about once a second, while it was on (countdown, driving,
+  replays). The lever counted as down while its animation time was 0.01 s or less, also on
+  the first frame of the pull; `shims/misc/driver_handbrake.cpp` moves it past that.
+  Checked on Windows at 137 fps: 26 false releases without it, none with it;
+  confirmed by the user.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)

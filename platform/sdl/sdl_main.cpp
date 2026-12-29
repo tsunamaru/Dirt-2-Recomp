@@ -28,6 +28,7 @@
 #include "recomp/host.h"
 #include "recomp/startup_trace.h"
 #include "../../shims/frontend/cheats.h"
+#include "../../shims/misc/driver_handbrake.h"
 #include "../../shims/misc/replay_ring.h"
 #include "../../shims/vfs.h"
 
@@ -934,6 +935,7 @@ int main(int argc, char** argv) {
     shim::install_button_icons();
     shim::install_cheats();
     shim::install_replay_ring();
+    shim::install_driver_handbrake();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();
