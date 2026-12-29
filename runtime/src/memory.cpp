@@ -294,12 +294,14 @@ bool mem_init() {
     recomp_mem = static_cast<uint8_t*>(m);  // the low 64 KB are never committed
     g_code_alias = static_cast<uint8_t*>(alias);
 #elif defined(_WIN32)
-    void* m = VirtualAlloc(nullptr, kSpace, MEM_RESERVE, PAGE_READWRITE);
+    // Lifted code adds offsets below 64 KB without wrapping (RECOMP_EA): room for them
+    // on both sides, never committed.
+    void* m = VirtualAlloc(nullptr, kSpace + 2 * kGranularity, MEM_RESERVE, PAGE_READWRITE);
     if (!m) {
         log("mem_init: cannot reserve 4 GB of address space (error %lu)", GetLastError());
         return false;
     }
-    recomp_mem = static_cast<uint8_t*>(m);  // the low 64 KB are never committed
+    recomp_mem = static_cast<uint8_t*>(m) + kGranularity;  // its low 64 KB are never committed either
 #else
     void* m = mmap(nullptr, kSpace, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) {

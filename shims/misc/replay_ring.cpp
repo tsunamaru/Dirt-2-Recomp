@@ -29,7 +29,7 @@ constexpr uint32_t kNewSize = 16u << 20;  // up to 150 frames per second: displa
 constexpr uint32_t kNewSize = 64u << 20;  // up to 600 frames per second
 #endif
 
-void ring_reset(X86* c) {
+void RECOMP_FN ring_reset(X86* c) {
     const uint32_t ring = c->ecx;
     if (!rd32(ring + kBuffer) && rd32(ring + kSize) == kGameSize) wr32(ring + kSize, kNewSize);
     rt::lookup(kReset)(c);

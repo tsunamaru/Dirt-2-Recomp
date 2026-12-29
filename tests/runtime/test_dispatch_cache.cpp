@@ -7,10 +7,10 @@
 #include <cstdlib>
 #include <thread>
 #include <vector>
-void first(X86*);
-void second(X86*);
-void mark(X86*);
-void check_profile(X86*);
+void RECOMP_FN first(X86*);
+void RECOMP_FN second(X86*);
+void RECOMP_FN mark(X86*);
+void RECOMP_FN check_profile(X86*);
 extern "C" {
 uint8_t* recomp_mem = nullptr;
 const RecompFnEntry recomp_fn_table[] = {
@@ -26,10 +26,10 @@ thread_local std::atomic<uint64_t> profile_indirect_context{0};
 void log(const char*, ...) {}
 [[noreturn]] void fatal(const char*, ...) { std::abort(); }
 }
-void first(X86*) {}
-void second(X86*) {}
-void mark(X86* c) { c->eax = 42; }
-void check_profile(X86* c) {
+void RECOMP_FN first(X86*) {}
+void RECOMP_FN second(X86*) {}
+void RECOMP_FN mark(X86* c) { c->eax = 42; }
+void RECOMP_FN check_profile(X86* c) {
     assert(rt::profile_indirect_context == 0x0040100012345678ull);
     c->eax = 64;
 }

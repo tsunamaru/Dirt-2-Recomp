@@ -13,7 +13,7 @@
 namespace shim {
 
 template <int N, uint32_t (*F)(X86*, const Args&)>
-void COM_FN(X86* c) {
+void RECOMP_FN COM_FN(X86* c) {
     const Args a{c};
     const uint32_t r = F(c, a);
     c->eax = r;

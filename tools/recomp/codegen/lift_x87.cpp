@@ -180,7 +180,7 @@ bool FnLifter::lift_x87(LInsn& li) {
 
         case ZYDIS_MNEMONIC_FNSTSW:
             if (mem) line("wr16({}, fstsw(c));", ea(*mem));
-            else line("SET_LO16(c->eax, fstsw(c));");
+            else line("SET_LO16(eax, fstsw(c));");
             return true;
         case ZYDIS_MNEMONIC_FNSTCW:
             line("wr16({}, c->fcw);", ea(*mem));

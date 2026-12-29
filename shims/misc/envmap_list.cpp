@@ -58,8 +58,8 @@ uint32_t snapshot(Stand& s, uint32_t list, uint32_t& begin, uint32_t& end) {
 }  // namespace
 
 // thiscall (renderer, arg), ret 4
-extern "C" void f_00CD70D0_orig(X86* c);
-extern "C" void f_00CD70D0(X86* c) {
+extern "C" void RECOMP_FN f_00CD70D0_orig(X86* c);
+extern "C" void RECOMP_FN f_00CD70D0(X86* c) {
     const uint32_t renderer = c->ecx, owner = rd32(renderer + kRendererOwner);
     if (!owner) return f_00CD70D0_orig(c);
     Stand& s = t_stand;

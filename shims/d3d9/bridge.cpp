@@ -241,42 +241,42 @@ void drop_shadows(uint32_t proxy);
 void on_release(uint32_t proxy) { drop_shadows(proxy); }
 
 // Hand-written bridges (defined below the generated vtables).
-void d3d_create_device(X86* c);
-void dev_reset(X86* c);
-void dev_create_texture(X86* c);
-void dev_create_vertex_buffer(X86* c);
-void dev_create_index_buffer(X86* c);
-void dev_set_vertex_shader(X86* c);
-void dev_draw_indexed_primitive(X86* c);
-void dev_draw_primitive_up(X86* c);
-void dev_draw_primitive(X86* c);
-void dev_create_pixel_shader(X86* c);
-void dev_create_vertex_shader(X86* c);
-void dev_set_pixel_shader(X86* c);
-void dev_set_texture(X86* c);
-void dev_update_texture(X86* c);
-void dev_update_surface(X86* c);
-void d3d_get_adapter_monitor(X86* c);
-void d3d_get_adapter_mode_count(X86* c);
-void d3d_enum_adapter_modes(X86* c);
-void d3d_get_adapter_display_mode(X86* c);
-void dev_present(X86* c);
-void swap_present(X86* c);
-void surf_lock(X86* c);
-void surf_unlock(X86* c);
-void surf_get_dc(X86* c);
-void tex_lock(X86* c);
-void tex_unlock(X86* c);
-void cube_lock(X86* c);
-void cube_unlock(X86* c);
-void vol_lock(X86* c);
-void vol_unlock(X86* c);
-void voltex_lock(X86* c);
-void voltex_unlock(X86* c);
-void vb_lock(X86* c);
-void vb_unlock(X86* c);
-void ib_lock(X86* c);
-void ib_unlock(X86* c);
+void RECOMP_FN d3d_create_device(X86* c);
+void RECOMP_FN dev_reset(X86* c);
+void RECOMP_FN dev_create_texture(X86* c);
+void RECOMP_FN dev_create_vertex_buffer(X86* c);
+void RECOMP_FN dev_create_index_buffer(X86* c);
+void RECOMP_FN dev_set_vertex_shader(X86* c);
+void RECOMP_FN dev_draw_indexed_primitive(X86* c);
+void RECOMP_FN dev_draw_primitive_up(X86* c);
+void RECOMP_FN dev_draw_primitive(X86* c);
+void RECOMP_FN dev_create_pixel_shader(X86* c);
+void RECOMP_FN dev_create_vertex_shader(X86* c);
+void RECOMP_FN dev_set_pixel_shader(X86* c);
+void RECOMP_FN dev_set_texture(X86* c);
+void RECOMP_FN dev_update_texture(X86* c);
+void RECOMP_FN dev_update_surface(X86* c);
+void RECOMP_FN d3d_get_adapter_monitor(X86* c);
+void RECOMP_FN d3d_get_adapter_mode_count(X86* c);
+void RECOMP_FN d3d_enum_adapter_modes(X86* c);
+void RECOMP_FN d3d_get_adapter_display_mode(X86* c);
+void RECOMP_FN dev_present(X86* c);
+void RECOMP_FN swap_present(X86* c);
+void RECOMP_FN surf_lock(X86* c);
+void RECOMP_FN surf_unlock(X86* c);
+void RECOMP_FN surf_get_dc(X86* c);
+void RECOMP_FN tex_lock(X86* c);
+void RECOMP_FN tex_unlock(X86* c);
+void RECOMP_FN cube_lock(X86* c);
+void RECOMP_FN cube_unlock(X86* c);
+void RECOMP_FN vol_lock(X86* c);
+void RECOMP_FN vol_unlock(X86* c);
+void RECOMP_FN voltex_lock(X86* c);
+void RECOMP_FN voltex_unlock(X86* c);
+void RECOMP_FN vb_lock(X86* c);
+void RECOMP_FN vb_unlock(X86* c);
+void RECOMP_FN ib_lock(X86* c);
+void RECOMP_FN ib_unlock(X86* c);
 
 OVERRIDE(IDirect3D9, CreateDevice, d3d_create_device)
 OVERRIDE(IDirect3D9, GetAdapterMonitor, d3d_get_adapter_monitor)
@@ -323,7 +323,7 @@ OVERRIDE(IDirect3DIndexBuffer9, Unlock, ib_unlock)
 // ---------------------------------------------------------------------------
 
 // IDirect3D9::CreateDevice(adapter, type, hFocusWindow, flags, pp, **device)
-void d3d_create_device(X86* c) {
+void RECOMP_FN d3d_create_device(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3D9*>(to_host(a[0]));
     Arg<D3DPRESENT_PARAMETERS*> pp{a[5]};
@@ -352,7 +352,7 @@ void d3d_create_device(X86* c) {
 
 // IDirect3D9::GetAdapterMonitor returns an HMONITOR.
 // IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS*)
-void dev_reset(X86* c) {
+void RECOMP_FN dev_reset(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     Arg<D3DPRESENT_PARAMETERS*> pp{a[1]};
@@ -367,7 +367,7 @@ void dev_reset(X86* c) {
 
 // UpdateTexture(src, dst) / UpdateSurface(src, rect, dst, point): the source
 // is usually SYSTEMMEM; push its persistent shadows into it first.
-void dev_update_texture(X86* c) {
+void RECOMP_FN dev_update_texture(X86* c) {
     const Args a{c};
     if (shim::debug_env("DIRT2_LOG_LOCKS")) rt::log("d3d9: UpdateTexture %08X -> %08X", a[1], a[2]);
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
@@ -377,7 +377,7 @@ void dev_update_texture(X86* c) {
                   : uint32_t(D3DERR_INVALIDCALL);
     c->esp += 4 * 4;
 }
-void dev_update_surface(X86* c) {
+void RECOMP_FN dev_update_surface(X86* c) {
     const Args a{c};
     if (shim::debug_env("DIRT2_LOG_LOCKS")) rt::log("d3d9: UpdateSurface %08X -> %08X", a[1], a[3]);
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
@@ -389,7 +389,7 @@ void dev_update_surface(X86* c) {
 }
 
 // SetTexture(stage, texture): debug logging of dynamic texture bindings (DIRT2_LOG_LOCKS).
-void dev_set_texture(X86* c) {
+void RECOMP_FN dev_set_texture(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     auto* tex = static_cast<IDirect3DBaseTexture9*>(to_host(a[2]));
@@ -415,7 +415,7 @@ uint32_t shader_length(const uint32_t* w) {
     return n + 1;
 }
 template <bool Pixel>
-void dev_create_shader(X86* c) {
+void RECOMP_FN dev_create_shader(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     const DWORD* code = a.ptr<const DWORD>(1);
@@ -457,15 +457,15 @@ void dev_create_shader(X86* c) {
     c->esp += 4 * 4;
 }
 std::atomic<uint32_t> g_cur_vs{0};
-void dev_set_vertex_shader(X86* c) {
+void RECOMP_FN dev_set_vertex_shader(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     g_cur_vs = a[1];
     c->eax = self ? uint32_t(self->SetVertexShader(static_cast<IDirect3DVertexShader9*>(to_host(a[1])))) : uint32_t(D3DERR_INVALIDCALL);
     c->esp += 4 * 3;
 }
-void dev_create_pixel_shader(X86* c) { dev_create_shader<true>(c); }
-void dev_create_vertex_shader(X86* c) { dev_create_shader<false>(c); }
+void RECOMP_FN dev_create_pixel_shader(X86* c) { dev_create_shader<true>(c); }
+void RECOMP_FN dev_create_vertex_shader(X86* c) { dev_create_shader<false>(c); }
 std::atomic<uint32_t> g_cur_ps{0};
 // ---- Frame dump (DIRT2_FRAME_DUMP=<frame>, every renderer) ----
 // During that frame, every render target drawn into is recorded with its draw
@@ -782,7 +782,7 @@ bool dump_write(IDirect3DDevice9* dev, uint32_t frame, bool manual) {
     return failures == 0 && bool(report);
 }
 
-void dev_set_pixel_shader(X86* c) {
+void RECOMP_FN dev_set_pixel_shader(X86* c) {
     const Args a{c};
     g_cur_ps = a[1];
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
@@ -809,7 +809,7 @@ void log_vertices(const char* what, const uint8_t* data, uint32_t stride) {
     }
     rt::log("d3d9: %s stride %u:%s", what, stride, line.c_str());
 }
-void dev_draw_primitive_up(X86* c) {  // (type, count, data, stride)
+void RECOMP_FN dev_draw_primitive_up(X86* c) {  // (type, count, data, stride)
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     if (watch_ps() && g_cur_ps == watch_ps()) log_vertices("DrawPrimitiveUP", rt::host_ptr(a[3]), a[4]);
@@ -818,7 +818,7 @@ void dev_draw_primitive_up(X86* c) {  // (type, count, data, stride)
                   : uint32_t(D3DERR_INVALIDCALL);
     c->esp += 4 * 6;
 }
-void dev_draw_primitive(X86* c) {  // (type, start vertex, count)
+void RECOMP_FN dev_draw_primitive(X86* c) {  // (type, start vertex, count)
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     if (self) dump_note_draw(self);
@@ -986,7 +986,7 @@ void dev_draw_primitive(X86* c) {  // (type, start vertex, count)
     c->esp += 4 * 5;
 }
 
-void dev_draw_indexed_primitive(X86* c) {  // (type, base vertex, min index, num vertices, start index, prim count)
+void RECOMP_FN dev_draw_indexed_primitive(X86* c) {  // (type, base vertex, min index, num vertices, start index, prim count)
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     if (self) dump_note_draw(self);
@@ -1012,7 +1012,7 @@ void dev_draw_indexed_primitive(X86* c) {  // (type, base vertex, min index, num
 }
 
 // CreateTexture(w, h, levels, usage, format, pool, **tex, *shared): logged for dynamic textures when DIRT2_LOG_LOCKS.
-void dev_create_texture(X86* c) {
+void RECOMP_FN dev_create_texture(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     IDirect3DTexture9* t = nullptr;
@@ -1032,7 +1032,7 @@ void dev_create_texture(X86* c) {
 // CreateVertexBuffer(length, usage, fvf, pool, **vb, shared) and
 // CreateIndexBuffer(length, usage, format, pool, **ib, shared). The game does
 // not check these, so a failure becomes a call through a null vtable: log it.
-void dev_create_vertex_buffer(X86* c) {
+void RECOMP_FN dev_create_vertex_buffer(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     IDirect3DVertexBuffer9* vb = nullptr;
@@ -1046,7 +1046,7 @@ void dev_create_vertex_buffer(X86* c) {
     c->esp += 4 * 8;
 }
 
-void dev_create_index_buffer(X86* c) {
+void RECOMP_FN dev_create_index_buffer(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     IDirect3DIndexBuffer9* ib = nullptr;
@@ -1073,7 +1073,7 @@ void write_mode(uint32_t dst, const platform::DisplayMode& m, uint32_t fmt) {
     wr32(dst + 12, fmt);
 }
 
-void d3d_get_adapter_mode_count(X86* c) {  // (this, adapter, format)
+void RECOMP_FN d3d_get_adapter_mode_count(X86* c) {  // (this, adapter, format)
     const Args a{c};
     c->eax = a[1] == 0 && mode_format(a[2]) ? uint32_t(platform::display_modes().size()) : 0;
     static std::atomic<int> logged{0};
@@ -1081,7 +1081,7 @@ void d3d_get_adapter_mode_count(X86* c) {  // (this, adapter, format)
     c->esp += 4 * 4;
 }
 
-void d3d_enum_adapter_modes(X86* c) {  // (this, adapter, format, index, D3DDISPLAYMODE*)
+void RECOMP_FN d3d_enum_adapter_modes(X86* c) {  // (this, adapter, format, index, D3DDISPLAYMODE*)
     const Args a{c};
     const auto& modes = platform::display_modes();
     if (a[1] != 0 || !mode_format(a[2]) || a[3] >= modes.size() || !a[4]) {
@@ -1093,7 +1093,7 @@ void d3d_enum_adapter_modes(X86* c) {  // (this, adapter, format, index, D3DDISP
     c->esp += 4 * 6;
 }
 
-void d3d_get_adapter_display_mode(X86* c) {  // (this, adapter, D3DDISPLAYMODE*): the native (x1) mode
+void RECOMP_FN d3d_get_adapter_display_mode(X86* c) {  // (this, adapter, D3DDISPLAYMODE*): the native (x1) mode
     const Args a{c};
     const auto& modes = platform::display_modes();
     const platform::DisplayMode* native = &modes[0];
@@ -1118,7 +1118,7 @@ constexpr uint32_t kResLabelFn = 0x005704E0, kResLabelSlot = 0x0131B6C0;
 constexpr uint32_t kGuestStrPrintf = 0x00482AE0;  // cdecl (string*, fmt, ...)
 uint32_t g_res_fmt = 0;
 
-void resolution_label(X86* c) {
+void RECOMP_FN resolution_label(X86* c) {
     const uint32_t self = c->ecx, out = rd32(c->esp + 4), index = rd32(c->esp + 8);
     rt::invoke(c, kResLabelFn, {out, index}, true);  // the game's own label (and bounds checks)
     const uint32_t list = rd32(self + 0x40), end = rd32(self + 0x44);
@@ -1151,7 +1151,7 @@ void install_resolution_labels_impl() {
     wr32(kResLabelSlot, rt::alloc_thunk(resolution_label));
 }
 
-void d3d_get_adapter_monitor(X86* c) {
+void RECOMP_FN d3d_get_adapter_monitor(X86* c) {
     c->eax = 0x00010001;
     c->esp += 4 * 3;
 }
@@ -1215,7 +1215,7 @@ std::string str_rect(uint32_t r) {
     return b;
 }
 
-void dev_present(X86* c) {
+void RECOMP_FN dev_present(X86* c) {
     platform::gpu_checkpoint();  // no GPU work while the app is in the background
     const Args a{c};
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
@@ -1290,7 +1290,7 @@ void dev_present(X86* c) {
     c->eax = uint32_t(hr);
     c->esp += 4 * 6;
 }
-void swap_present(X86* c) {
+void RECOMP_FN swap_present(X86* c) {
     platform::gpu_checkpoint();
     const Args a{c};
     if (shim::debug_env("DIRT2_LOG_PRESENT")) rt::log("d3d9: SwapChain::Present by t%u (caller %08X)", rt::current_thread_id(), rd32(c->esp));
@@ -1537,7 +1537,7 @@ HRESULT unlock_sub(uint32_t proxy, uint32_t sub, UnlockFn&& unlock) {
 }
 
 // IDirect3DSurface9::LockRect(D3DLOCKED_RECT*, const RECT*, DWORD) / UnlockRect()
-void surf_lock(X86* c) {
+void RECOMP_FN surf_lock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DSurface9*>(to_host(a[0]));
     HRESULT hr = D3DERR_INVALIDCALL;
@@ -1552,7 +1552,7 @@ void surf_lock(X86* c) {
     c->eax = uint32_t(hr);
     c->esp += 4 * 5;
 }
-void surf_unlock(X86* c) {
+void RECOMP_FN surf_unlock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DSurface9*>(to_host(a[0]));
     c->eax = self ? uint32_t(unlock_sub(a[0], 0, [&] { return self->UnlockRect(); })) : uint32_t(D3DERR_INVALIDCALL);
@@ -1560,7 +1560,7 @@ void surf_unlock(X86* c) {
 }
 
 // IDirect3DTexture9::LockRect(level, D3DLOCKED_RECT*, const RECT*, DWORD) / UnlockRect(level)
-void tex_lock(X86* c) {
+void RECOMP_FN tex_lock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DTexture9*>(to_host(a[0]));
     HRESULT hr = D3DERR_INVALIDCALL;
@@ -1576,7 +1576,7 @@ void tex_lock(X86* c) {
     c->eax = uint32_t(hr);
     c->esp += 4 * 6;
 }
-void tex_unlock(X86* c) {
+void RECOMP_FN tex_unlock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DTexture9*>(to_host(a[0]));
     c->eax = self ? uint32_t(unlock_sub(a[0], a[1], [&] { return self->UnlockRect(a[1]); })) : uint32_t(D3DERR_INVALIDCALL);
@@ -1601,7 +1601,7 @@ void tex_unlock(X86* c) {
 }
 
 // IDirect3DCubeTexture9::LockRect(face, level, D3DLOCKED_RECT*, const RECT*, DWORD) / UnlockRect(face, level)
-void cube_lock(X86* c) {
+void RECOMP_FN cube_lock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DCubeTexture9*>(to_host(a[0]));
     HRESULT hr = D3DERR_INVALIDCALL;
@@ -1618,7 +1618,7 @@ void cube_lock(X86* c) {
     c->eax = uint32_t(hr);
     c->esp += 4 * 7;
 }
-void cube_unlock(X86* c) {
+void RECOMP_FN cube_unlock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DCubeTexture9*>(to_host(a[0]));
     c->eax = self ? uint32_t(unlock_sub(a[0], (a[1] << 16) | a[2],
@@ -1652,7 +1652,7 @@ HRESULT lock_box(uint32_t proxy, uint32_t sub, uint32_t guest_lb, const D3DVOLUM
     g_locks[{proxy, sub}] = s;
     return hr;
 }
-void vol_lock(X86* c) {  // IDirect3DVolume9::LockBox(D3DLOCKED_BOX*, const D3DBOX*, DWORD)
+void RECOMP_FN vol_lock(X86* c) {  // IDirect3DVolume9::LockBox(D3DLOCKED_BOX*, const D3DBOX*, DWORD)
     const Args a{c};
     auto* self = static_cast<IDirect3DVolume9*>(to_host(a[0]));
     HRESULT hr = D3DERR_INVALIDCALL;
@@ -1665,13 +1665,13 @@ void vol_lock(X86* c) {  // IDirect3DVolume9::LockBox(D3DLOCKED_BOX*, const D3DB
     c->eax = uint32_t(hr);
     c->esp += 4 * 5;
 }
-void vol_unlock(X86* c) {
+void RECOMP_FN vol_unlock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DVolume9*>(to_host(a[0]));
     c->eax = self ? uint32_t(unlock_sub(a[0], 0, [&] { return self->UnlockBox(); })) : uint32_t(D3DERR_INVALIDCALL);
     c->esp += 4 * 2;
 }
-void voltex_lock(X86* c) {  // IDirect3DVolumeTexture9::LockBox(level, D3DLOCKED_BOX*, const D3DBOX*, DWORD)
+void RECOMP_FN voltex_lock(X86* c) {  // IDirect3DVolumeTexture9::LockBox(level, D3DLOCKED_BOX*, const D3DBOX*, DWORD)
     const Args a{c};
     auto* self = static_cast<IDirect3DVolumeTexture9*>(to_host(a[0]));
     HRESULT hr = D3DERR_INVALIDCALL;
@@ -1684,7 +1684,7 @@ void voltex_lock(X86* c) {  // IDirect3DVolumeTexture9::LockBox(level, D3DLOCKED
     c->eax = uint32_t(hr);
     c->esp += 4 * 6;
 }
-void voltex_unlock(X86* c) {
+void RECOMP_FN voltex_unlock(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDirect3DVolumeTexture9*>(to_host(a[0]));
     c->eax = self ? uint32_t(unlock_sub(a[0], a[1], [&] { return self->UnlockBox(a[1]); })) : uint32_t(D3DERR_INVALIDCALL);
@@ -1693,7 +1693,7 @@ void voltex_unlock(X86* c) {
 
 
 template <typename B, typename Desc>
-void buf_lock(X86* c) {  // Lock(offset, size, void** ppbData, flags)
+void RECOMP_FN buf_lock(X86* c) {  // Lock(offset, size, void** ppbData, flags)
     const Args a{c};
     auto* self = static_cast<B*>(to_host(a[0]));
     HRESULT hr = D3DERR_INVALIDCALL;
@@ -1753,7 +1753,7 @@ void buf_lock(X86* c) {  // Lock(offset, size, void** ppbData, flags)
     c->esp += 4 * 6;
 }
 template <typename B>
-void buf_unlock(X86* c) {
+void RECOMP_FN buf_unlock(X86* c) {
     const Args a{c};
     auto* self = static_cast<B*>(to_host(a[0]));
     if (!self) {
@@ -1779,13 +1779,13 @@ void buf_unlock(X86* c) {
     c->esp += 8;
 }
 
-void vb_lock(X86* c) { buf_lock<IDirect3DVertexBuffer9, D3DVERTEXBUFFER_DESC>(c); }
-void ib_lock(X86* c) { buf_lock<IDirect3DIndexBuffer9, D3DINDEXBUFFER_DESC>(c); }
-void vb_unlock(X86* c) { buf_unlock<IDirect3DVertexBuffer9>(c); }
-void ib_unlock(X86* c) { buf_unlock<IDirect3DIndexBuffer9>(c); }
+void RECOMP_FN vb_lock(X86* c) { buf_lock<IDirect3DVertexBuffer9, D3DVERTEXBUFFER_DESC>(c); }
+void RECOMP_FN ib_lock(X86* c) { buf_lock<IDirect3DIndexBuffer9, D3DINDEXBUFFER_DESC>(c); }
+void RECOMP_FN vb_unlock(X86* c) { buf_unlock<IDirect3DVertexBuffer9>(c); }
+void RECOMP_FN ib_unlock(X86* c) { buf_unlock<IDirect3DIndexBuffer9>(c); }
 
 // IDirect3DSurface9::GetDC/ReleaseDC are GDI interop; not supported.
-void surf_get_dc(X86* c) {
+void RECOMP_FN surf_get_dc(X86* c) {
     c->eax = uint32_t(D3DERR_INVALIDCALL);
     c->esp += 4 * 3;
 }

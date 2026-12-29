@@ -1,13 +1,14 @@
 // recomp: static recompiler for dirt2_game.exe.
 //
 //   recomp analyze <exe> [--out <dir>]
-//   recomp lift <exe> [--out <dir>] [--include-dead] [--entries <file>] [--hooks <file>]
+//   recomp lift <exe> [--out <dir>] [--include-dead] [--entries <file>] [--hooks <file>] [--hot <file>]
 //   recomp disasm <exe> <hex addr> [count]
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -22,17 +23,43 @@ static int usage() {
     return 2;
 }
 
+// One hex address per line, # for comments: --entries, --hooks and --hot. A hook
+// can be followed by "cdecl N" (LiftOptions::cdecl_hooks).
+static std::vector<uint32_t> read_addresses(const std::vector<std::string>& paths, std::map<uint32_t, int>* cdecl_args = nullptr) {
+    std::vector<uint32_t> v;
+    for (const std::string& path : paths) {
+        FILE* f = std::fopen(path.c_str(), "r");
+        if (!f) {
+            std::fprintf(stderr, "warning: cannot read %s\n", path.c_str());
+            continue;
+        }
+        char buf[256];
+        while (std::fgets(buf, sizeof buf, f)) {
+            if (buf[0] == '#' || std::strlen(buf) <= 1) continue;
+            unsigned a = 0;
+            int args = 0;
+            const int n = std::sscanf(buf, "%x cdecl %d", &a, &args);
+            if (n < 1) continue;
+            v.push_back(a);
+            if (n == 2 && cdecl_args) (*cdecl_args)[a] = args;
+        }
+        std::fclose(f);
+    }
+    return v;
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) return usage();
     const std::string cmd = argv[1], exe = argv[2];
     std::string out = "generated";
     bool include_dead = false;
     bool check_esp = false;
-    std::vector<std::string> entry_files, hook_files;
+    std::vector<std::string> entry_files, hook_files, hot_files;
     for (int i = 3; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
         else if (!std::strcmp(argv[i], "--entries") && i + 1 < argc) entry_files.push_back(argv[++i]);
         else if (!std::strcmp(argv[i], "--hooks") && i + 1 < argc) hook_files.push_back(argv[++i]);
+        else if (!std::strcmp(argv[i], "--hot") && i + 1 < argc) hot_files.push_back(argv[++i]);
         else if (!std::strcmp(argv[i], "--include-dead")) include_dead = true;
         else if (!std::strcmp(argv[i], "--check-esp")) check_esp = true;
     }
@@ -73,14 +100,7 @@ int main(int argc, char** argv) {
     Disasm dis(*img);
     // Extra entry points: one hex address per line (from recomp_discovered.txt).
     DiscoveryConfig dcfg;
-    for (const std::string& path : entry_files) {
-        if (FILE* f = std::fopen(path.c_str(), "r")) {
-            char buf[64];
-            while (std::fgets(buf, sizeof buf, f))
-                if (buf[0] != '#' && std::strlen(buf) > 1) dcfg.extra_entries.push_back(uint32_t(std::strtoul(buf, nullptr, 16)));
-            std::fclose(f);
-        }
-    }
+    dcfg.extra_entries = read_addresses(entry_files);
     if (!dcfg.extra_entries.empty()) std::printf("%zu extra entry points\n", dcfg.extra_entries.size());
     Discovery disc(*img, dis, dcfg);
     disc.run();
@@ -117,13 +137,9 @@ int main(int argc, char** argv) {
         lo.out_dir = out;
         lo.include_dead = include_dead;
         lo.check_esp = check_esp;
-        for (const std::string& path : hook_files)  // same format as --entries
-            if (FILE* f = std::fopen(path.c_str(), "r")) {
-                char buf[64];
-                while (std::fgets(buf, sizeof buf, f))
-                    if (buf[0] != '#' && std::strlen(buf) > 1) lo.hooks.insert(uint32_t(std::strtoul(buf, nullptr, 16)));
-                std::fclose(f);
-            }
+        const auto hooks = read_addresses(hook_files, &lo.cdecl_hooks), hot = read_addresses(hot_files);
+        lo.hooks = {hooks.begin(), hooks.end()};
+        lo.hot = {hot.begin(), hot.end()};
         LiftStats ls;
         if (!lift_program(*img, dis, disc, lo, ls, err)) {
             std::fprintf(stderr, "error: %s\n", err.c_str());

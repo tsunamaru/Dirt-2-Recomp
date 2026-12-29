@@ -24,7 +24,7 @@ constexpr uint32_t kLever = 0x238;                                  // interior 
 constexpr uint32_t kTime = 0x34, kLength = 0x38;                    // animation fields; length < 0: runs backwards
 constexpr float kDown = 0.01f, kPastDown = 0.0101f;                 // seconds
 
-void character_update(X86* c) {
+void RECOMP_FN character_update(X86* c) {
     const uint32_t interior = rd32(c->ecx + kInterior);
     if (interior && rd32(c->ecx + kState) == kHolding) {
         const uint32_t lever = rd32(interior + kLever);

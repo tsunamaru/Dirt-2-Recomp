@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <iterator>
+#include <string_view>
 
 namespace recomp {
 
@@ -49,7 +52,7 @@ bool fusible(FuseKind k, int cc) {
     }
 }
 
-const char* kGpr32[] = {"c->eax", "c->ecx", "c->edx", "c->ebx", "c->esp", "c->ebp", "c->esi", "c->edi"};
+const char* kGpr32[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
 
 int gpr_index(ZydisRegister r32) {
     switch (r32) {
@@ -159,7 +162,13 @@ void FnLifter::begin_mem(const Insn& in) {
     for (int i = 0; i < in.nops() && i < 3; ++i) {
         const ZydisDecodedOperand& o = in.op(i);
         if (o.type != ZYDIS_OPERAND_TYPE_MEMORY || o.mem.type == ZYDIS_MEMOP_TYPE_AGEN) continue;
-        line("const uint32_t ea{} = {};", i, ea(o));
+        // A small offset from a register never wraps around to a valid address
+        // (the first and last 64 KB are not accessible), so the host may add it.
+        const int64_t disp = o.mem.disp.value;
+        if (disp && std::abs(disp) < 0x10000 && o.mem.base != ZYDIS_REGISTER_NONE && o.mem.index == ZYDIS_REGISTER_NONE &&
+            o.mem.segment != ZYDIS_REGISTER_FS)
+            line("const recomp_ea ea{} = RECOMP_EA({}, {});", i, gpr(o.mem.base), disp);
+        else line("const recomp_ea ea{} = {};", i, ea(o));
         mem_cached_[i] = true;
     }
 }
@@ -168,7 +177,7 @@ std::string FnLifter::rd(const ZydisDecodedOperand& op) {
     switch (op.type) {
         case ZYDIS_OPERAND_TYPE_REGISTER: {
             const ZydisRegisterClass cls = ZydisRegisterGetClass(op.reg.value);
-            if (cls == ZYDIS_REGCLASS_XMM) return std::format("c->xmm[{}]", op.reg.value - ZYDIS_REGISTER_XMM0);
+            if (cls == ZYDIS_REGCLASS_XMM) return std::format("xmm{}", op.reg.value - ZYDIS_REGISTER_XMM0);
             return gpr(op.reg.value);
         }
         case ZYDIS_OPERAND_TYPE_MEMORY:
@@ -194,7 +203,7 @@ std::string FnLifter::wr(const ZydisDecodedOperand& op, const std::string& v) {
         case ZYDIS_OPERAND_TYPE_REGISTER: {
             const ZydisRegisterClass cls = ZydisRegisterGetClass(op.reg.value);
             if (cls == ZYDIS_REGCLASS_XMM)
-                return std::format("c->xmm[{}] = {};", op.reg.value - ZYDIS_REGISTER_XMM0, v);
+                return std::format("xmm{} = {};", op.reg.value - ZYDIS_REGISTER_XMM0, v);
             return set_gpr(op.reg.value, v);
         }
         case ZYDIS_OPERAND_TYPE_MEMORY:
@@ -320,7 +329,7 @@ std::string FnLifter::cond(int cc, const LInsn& li) const {
 
 void FnLifter::unimpl(const Insn& in) {
     const char* m = ZydisMnemonicGetString(in.mnem());
-    line("recomp_unimpl(c, {}, \"{}\");", hex(in.addr), m);
+    line("$SAVE recomp_unimpl(c, {}, \"{}\"); $LOAD", hex(in.addr), m);
     ++stats_.unimplemented;
     ++stats_.unimpl_by_mnemonic[m];
 }
@@ -407,26 +416,38 @@ void FnLifter::liveness() {
 
 void FnLifter::emit_exit_to(uint32_t t) {
     if (block_index_.count(t)) line("goto L_{:08X};", t);
-    else if (lifted_.count(t)) line("{}(c); return;", fn_name(t));
-    else line("recomp_call(c, {}); return;", hex(t));
+    else if (lifted_.count(t)) line("$EXIT {}(c); return;", fn_name(t));
+    else line("$EXIT recomp_call(c, {}); return;", hex(t));
+}
+
+// h_XXXXXXXX(...) with its arguments read from the stack, from esp + first on.
+std::string FnLifter::host_call(uint32_t a, int args, const std::string& esp, int first) {
+    std::string s = std::format("h_{:08X}(", a);
+    for (int i = 0; i < args; ++i) s += std::format("{}rd32(RECOMP_EA({}, {}))", i ? ", " : "", esp, first + 4 * i);
+    return s + ")";
 }
 
 void FnLifter::emit_call(const Insn& in) {
     const std::string next = hex(in.next());
     if (auto t = in.branch_target()) {
-        if (lifted_.count(*t)) line("push32(c, {}); {}(c);", next, fn_name(*t));
-        else line("push32(c, {}); recomp_call(c, {});", next, hex(*t));
+        if (cdecl_hooks)
+            if (auto h = cdecl_hooks->find(*t); h != cdecl_hooks->end()) {
+                line("eax = {};", host_call(*t, h->second, "esp", 0));
+                return;
+            }
+        if (lifted_.count(*t)) line("PUSH32({}); $SAVE {}(c); $LOAD", next, fn_name(*t));
+        else line("PUSH32({}); $SAVE recomp_call(c, {}); $LOAD", next, hex(*t));
         return;
     }
     if (auto m = in.abs_mem(0); m && img_.import_at(*m)) {
-        line("push32(c, {}); {}(c);", next, import_fn(*m));
+        line("PUSH32({}); $SAVE {}(c); $LOAD", next, import_fn(*m));
         return;
     }
     line("{{");
     indent_ += "    ";
     begin_mem(in);
     line("const uint32_t t = {};", rd(in.op(0)));
-    line("push32(c, {}); recomp_call(c, t);", next);
+    line("PUSH32({}); $SAVE recomp_call(c, t); $LOAD", next);
     indent_.resize(indent_.size() - 4);
     line("}}");
 }
@@ -443,7 +464,7 @@ void FnLifter::emit_terminator(LBlock& lb, size_t bi) {
             fall(b.end);
             break;
         case BlockEnd::TailCall:
-            if (b.succ.empty()) line("recomp_trap(c, {}, \"tailcall without target\"); return;", hex(b.end));
+            if (b.succ.empty()) line("$EXIT recomp_trap(c, {}, \"tailcall without target\"); return;", hex(b.end));
             else fall(b.succ[0]);
             break;
         case BlockEnd::Jump:
@@ -456,18 +477,18 @@ void FnLifter::emit_terminator(LBlock& lb, size_t bi) {
             if (cc >= 0) {
                 c = cond(cc, *last);
             } else if (last->in.mnem() == ZYDIS_MNEMONIC_JECXZ) {
-                c = "c->ecx == 0";
+                c = "ecx == 0";
             } else if (last->in.mnem() == ZYDIS_MNEMONIC_JCXZ) {
-                c = "(uint16_t)c->ecx == 0";
+                c = "(uint16_t)ecx == 0";
             } else if (last->in.mnem() == ZYDIS_MNEMONIC_LOOP) {
-                line("c->ecx -= 1;");
-                c = "c->ecx != 0";
+                line("ecx -= 1;");
+                c = "ecx != 0";
             } else if (last->in.mnem() == ZYDIS_MNEMONIC_LOOPE) {
-                line("c->ecx -= 1;");
-                c = "c->ecx != 0 && zf";
+                line("ecx -= 1;");
+                c = "ecx != 0 && zf";
             } else if (last->in.mnem() == ZYDIS_MNEMONIC_LOOPNE) {
-                line("c->ecx -= 1;");
-                c = "c->ecx != 0 && !zf";
+                line("ecx -= 1;");
+                c = "ecx != 0 && !zf";
             } else {
                 unimpl(last->in);
                 c = "0";
@@ -492,7 +513,7 @@ void FnLifter::emit_terminator(LBlock& lb, size_t bi) {
             std::set<uint32_t> seen;
             for (uint32_t t : b.succ)
                 if (seen.insert(t).second && block_index_.count(t)) line("case {}: goto L_{:08X};", hex(t), t);
-            line("default: recomp_call(c, t); return;");
+            line("default: $EXIT recomp_call(c, t); return;");
             line("}}");
             line("}}");
             break;
@@ -500,28 +521,29 @@ void FnLifter::emit_terminator(LBlock& lb, size_t bi) {
         case BlockEnd::IndirectJump:
             line("{{");
             begin_mem(last->in);
-            line("recomp_call(c, {}); return;", rd(last->in.op(0)));
+            line("const uint32_t t = {};", rd(last->in.op(0)));
+            line("$EXIT recomp_call(c, t); return;");
             line("}}");
             break;
         case BlockEnd::ImportJump:
-            line("{}(c); return;", import_fn(*last->in.abs_mem(0)));
+            line("$EXIT {}(c); return;", import_fn(*last->in.abs_mem(0)));
             break;
         case BlockEnd::Ret: {
             const uint32_t pop = last->in.nops() ? uint32_t(last->in.op(0).imm.value.u) : 0;
             if (flags_live_out) line("c->eflags = recomp_pack_flags(cf, pf, af, zf, sf, of, c->df);");
-            if (check_esp) line("if (c->esp != esp0_) recomp_esp_mismatch(c, {}, esp0_, {});", hex(f_.start), hex(last->in.addr));
-            line("c->esp += {}; return;", 4 + pop);
+            if (check_esp) line("if (esp != esp0_) {{ $EXIT recomp_esp_mismatch(c, {}, esp0_, {}); }}", hex(f_.start), hex(last->in.addr));
+            line("esp += {}; $EXIT return;", 4 + pop);
             break;
         }
         case BlockEnd::Stop:
-            line("recomp_trap(c, {}, \"{}\"); return;", hex(last->in.addr), ZydisMnemonicGetString(last->in.mnem()));
+            line("$EXIT recomp_trap(c, {}, \"{}\"); return;", hex(last->in.addr), ZydisMnemonicGetString(last->in.mnem()));
             break;
         case BlockEnd::NoReturnCall:
             emit_call(last->in);
-            line("recomp_trap(c, {}, \"noreturn call returned\"); return;", hex(last->in.addr));
+            line("$EXIT recomp_trap(c, {}, \"noreturn call returned\"); return;", hex(last->in.addr));
             break;
         case BlockEnd::Invalid:
-            line("recomp_trap(c, {}, \"undecodable\"); return;", hex(b.end - 1));
+            line("$EXIT recomp_trap(c, {}, \"undecodable\"); return;", hex(b.end - 1));
             break;
     }
 }
@@ -529,6 +551,7 @@ void FnLifter::emit_terminator(LBlock& lb, size_t bi) {
 void FnLifter::emit_block(size_t bi) {
     LBlock& lb = blocks_[bi];
     cur_block_ = &lb;
+    block_text_.push_back(out_.size());
     out_ += std::format("L_{:08X}:;\n", lb.b->start);
     // Terminator instructions are emitted by emit_terminator; plain fallthrough
     // and fall-into-function tail calls end on an ordinary instruction.
@@ -582,13 +605,144 @@ void FnLifter::emit_block(size_t bi) {
     emit_terminator(lb, bi);
 }
 
+// ---- register locals ----
+//
+// Guest registers live in C locals inside a function and in the X86 context
+// between functions. The emitted text marks where the two must agree:
+//   $SAVE  before a call that comes back (followed by $LOAD)
+//   $EXIT  before leaving the function
+//   $LOAD  after a call, and where an exception continuation lands
+// sync_registers() replaces the marks once the whole body is known: a save
+// writes only registers that may have changed since they were last in sync.
+
+namespace {
+
+constexpr const char* kLocals[] = {"eax",  "ecx",  "edx",  "ebx",  "esp",  "ebp",  "esi",  "edi",
+                                   "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"};
+constexpr uint32_t kEsp = 1u << 4;
+
+bool ident_char(char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; }
+
+// Walks the emitted C, calling reg(mask, written) for every use of a register
+// local and mark(kind, position) for every $ mark. Comments and context fields
+// (c->eax) are skipped.
+template <typename Reg, typename Mark>
+void scan_registers(std::string_view t, Reg reg, Mark mark) {
+    for (size_t i = 0; i < t.size();) {
+        if (t[i] == '/' && i + 1 < t.size() && t[i + 1] == '*') {
+            i = t.find("*/", i + 2);
+            if (i == std::string_view::npos) return;
+            i += 2;
+        } else if (t[i] == '$') {
+            mark(t[i + 1], i);
+            i += 5;
+        } else if (!ident_char(t[i])) {
+            ++i;
+        } else {
+            const size_t a = i;
+            while (i < t.size() && ident_char(t[i])) ++i;
+            const std::string_view id = t.substr(a, i - a);
+            if (id == "PUSH32" || id == "POP32") reg(kEsp, true);
+            if (a && (t[a - 1] == '>' || t[a - 1] == '.')) continue;
+            uint32_t bit = 0;
+            for (size_t k = 0; k < std::size(kLocals); ++k)
+                if (id == kLocals[k]) bit = 1u << k;
+            if (!bit) continue;
+            // A lane (xmm0.f[2]) counts as its register.
+            size_t e = i;
+            if (e < t.size() && t[e] == '.') {
+                while (e < t.size() && (ident_char(t[e]) || t[e] == '.')) ++e;
+                if (e < t.size() && t[e] == '[') e = t.find(']', e) + 1;
+            }
+            while (e < t.size() && t[e] == ' ') ++e;
+            const std::string_view op = t.substr(e, 2), before = t.substr(a < 8 ? 0 : a - 8, a < 8 ? a : 8);
+            const bool written = (op.starts_with('=') && op != "==") || op == "+=" || op == "-=" ||
+                                 before.ends_with("SET_LO8(") || before.ends_with("ET_LO16(") || before.ends_with("SET_HI8(");
+            reg(bit, written);
+        }
+    }
+}
+
+}  // namespace
+
+void FnLifter::sync_registers(size_t body) {
+    const size_t n = blocks_.size();
+    uint32_t used = kEsp;
+    // Per block: registers written since its last $SAVE, and whether it has one.
+    std::vector<uint32_t> gen(n), in(n);
+    std::vector<bool> kill(n);
+    std::vector<std::vector<size_t>> next(n);
+    auto text = [&](size_t bi) {
+        const size_t a = block_text_[bi], b = bi + 1 < n ? block_text_[bi + 1] : out_.size();
+        return std::string_view(out_).substr(a, b - a);
+    };
+    for (size_t bi = 0; bi < n; ++bi) {
+        const std::string_view t = text(bi);
+        scan_registers(t, [&](uint32_t bit, bool written) {
+            used |= bit;
+            if (written) gen[bi] |= bit;
+        }, [&](char kind, size_t) {
+            if (kind == 'S') gen[bi] = 0, kill[bi] = true;
+        });
+        // Every goto, and the block that follows in the text.
+        if (bi + 1 < n) next[bi].push_back(bi + 1);
+        for (size_t p = t.find("goto L_"); p != std::string_view::npos; p = t.find("goto L_", p + 7))
+            next[bi].push_back(block_index_.at(uint32_t(std::stoul(std::string(t.substr(p + 7, 8)), nullptr, 16))));
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t bi = 0; bi < n; ++bi) {
+            const uint32_t out = gen[bi] | (kill[bi] ? 0 : in[bi]);
+            for (size_t s : next[bi])
+                if (out & ~in[s]) in[s] |= out, changed = true;
+        }
+    }
+
+    auto each = [](uint32_t mask, auto fn) {
+        std::string s;
+        for (int k = 0; k < 16; ++k)
+            if (mask >> k & 1) s += (s.empty() ? "" : " ") + fn(k);
+        return s;
+    };
+    auto field = [](int k) { return k < 8 ? std::string("c->") + kLocals[k] : std::format("c->xmm[{}]", k - 8); };
+    auto get = [&](int k) {
+        return k < 8 ? std::format("{} = {};", kLocals[k], field(k)) : std::format("{} = XMM_GET({});", kLocals[k], field(k));
+    };
+    auto put = [&](int k) {
+        return k < 8 ? std::format("{} = {};", field(k), kLocals[k]) : std::format("XMM_SET({}, {});", field(k), kLocals[k]);
+    };
+    const std::string load = each(used, get);
+    std::string decl = indent_;
+    decl += each(used, [&](int k) { return (k >= 8 ? "recomp_xmm " : k == 4 ? "recomp_sp " : "uint32_t ") + get(k); });
+    std::string res = out_.substr(0, body) + decl + "\n";
+    // Before the first block: only the landing pad's $LOAD.
+    auto patch = [&](std::string_view t, uint32_t dirty) {
+        size_t done = 0;
+        scan_registers(t, [&](uint32_t bit, bool written) {
+            if (written) dirty |= bit;
+        }, [&](char kind, size_t at) {
+            res += t.substr(done, at - done);
+            if (kind == 'L') res += load;
+            else res += each(dirty, put);
+            if (kind == 'S') dirty = 0;
+            done = at + 5;
+        });
+        res += t.substr(done);
+    };
+    patch(std::string_view(out_).substr(body, block_text_[0] - body), 0);
+    for (size_t bi = 0; bi < n; ++bi) patch(text(bi), in[bi]);
+    out_ = std::move(res);
+}
+
 std::string FnLifter::emit() {
     decode_blocks();
     fuse();
     liveness();
-    out_ += std::format("void {}(X86* c) {{\n", fn_name(f_.start));
+    // The context is private to its guest thread, and guest memory never overlaps it.
+    out_ += std::format("void RECOMP_FN {}(X86* restrict c) {{\n", fn_name(f_.start));
+    const size_t body_start = out_.size();
     line("uint32_t cf = 0, pf = 0, af = 0, zf = 0, sf = 0, of = 0, fa = 0, fb = 0, fr = 0;");
-    if (check_esp) line("const uint32_t esp0_ = c->esp;");
+    if (check_esp) line("const uint32_t esp0_ = esp;");
     const size_t entry = block_index_.at(f_.start);
     if (const uint32_t in = blocks_[entry].live_in) {
         ++stats_.live_in_flags;
@@ -604,6 +758,7 @@ std::string FnLifter::emit() {
         line("RecompFrame fr_ __attribute__((cleanup(recomp_frame_leave)));");
         line("recomp_frame_enter(&fr_, labels_, {});", blocks_.size());
         line("if (RECOMP_SETJMP(fr_.jb)) {{");
+        line("    $LOAD");
         line("    switch (fr_.target) {{");
         for (const LBlock& lb : blocks_) line("    case 0x{0:08X}u: goto L_{0:08X};", lb.b->start);
         line("    }}");
@@ -613,6 +768,7 @@ std::string FnLifter::emit() {
     }
     if (entry != 0) line("goto L_{:08X};", f_.start);
     for (size_t bi = 0; bi < blocks_.size(); ++bi) emit_block(bi);
+    sync_registers(body_start);
     out_ += "}\n\n";
     return std::move(out_);
 }

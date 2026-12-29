@@ -16,6 +16,7 @@ add_library(recomp_core STATIC
   codegen/fn_lifter.cpp
   codegen/lift_base.cpp
   codegen/lift_sse.cpp
+  codegen/lift_sse_x86.cpp
   codegen/lift_x87.cpp
   codegen/lifter.cpp)
 target_include_directories(recomp_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/runtime/include)

@@ -32,7 +32,7 @@ The recompiler, and the game's code as C in `generated/`:
 ```powershell
 cmake -S . -B build/windows-tools -G Ninja --toolchain platform/windows/toolchain.cmake -DDIRT2_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build/windows-tools --target recomp
-build/windows-tools/tools/recomp/recomp.exe lift "<game folder>/dirt2_game.exe" --out generated --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt --include-dead
+build/windows-tools/tools/recomp/recomp.exe lift "<game folder>/dirt2_game.exe" --out generated --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt --hot tools/recomp/config/hot.txt --include-dead
 ```
 
 The game (about 3 minutes the first time):

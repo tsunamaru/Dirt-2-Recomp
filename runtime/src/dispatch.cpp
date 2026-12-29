@@ -12,6 +12,28 @@
 #include "recomp/host.h"
 #include "recomp/seh.h"
 
+// Index the whole image by address instead of caching lookups per thread.
+#if defined(__SWITCH2__) || defined(_WIN32) || defined(DIRT2_TEST_DIRECT_THUNKS)
+#define DIRECT_TARGETS 1
+#else
+#define DIRECT_TARGETS 0
+#endif
+
+#if DIRECT_TARGETS
+// 150,782 of this image's 160,840 entries are 16-byte aligned. Populate one
+// shared index before any guest threads start; hot lifted code reads it itself
+// (recomp_call_hot). Holes hold recomp_call, which leaves them, unaligned
+// entries and other images to the ordinary lookup. Lifted functions take no
+// second argument and ignore the target passed there.
+using Target = void (RECOMP_FN*)(X86*, uint32_t);
+constexpr uint32_t kImageStart = 0x00400000;
+constexpr uint32_t kImageSpan = 0x01000000;
+constexpr bool image_slot(uint32_t offset) { return offset < kImageSpan && (offset & 15) == 0; }
+extern "C" {
+Target recomp_image_targets[kImageSpan / 16];
+}
+#endif
+
 namespace rt {
 
 namespace {
@@ -21,26 +43,17 @@ std::unordered_map<uint32_t, recomp_fn> g_thunks;
 std::unordered_map<uint32_t, recomp_fn> g_extra;  // functions registered at run time
 
 constexpr uint32_t kAllocatedBase = kThunkBase + 0xC0000;
-#if defined(__SWITCH2__) || defined(DIRT2_TEST_DIRECT_THUNKS)
-// 150,782 of this image's 160,840 entries are 16-byte aligned. Populate
-// one shared read-only index before any guest threads start. Leave holes,
-// unaligned entries and other images to the ordinary lookup.
-constexpr uint32_t kImageStart = 0x00400000;
-constexpr uint32_t kImageSpan = 0x01000000;
-constexpr bool image_slot(uint32_t offset) {
-    return offset < kImageSpan && (offset & 15) == 0;
-}
-struct ImageIndex {
-    recomp_fn slots[kImageSpan / 16]{};
-    ImageIndex() {
+#if DIRECT_TARGETS
+struct FillTargets {
+    FillTargets() {
+        for (Target& t : recomp_image_targets) t = recomp_call;
         for (uint32_t i = 0; i < recomp_fn_count; ++i) {
             const auto& entry = recomp_fn_table[i];
-            const auto offset = entry.addr - kImageStart;
-            if (image_slot(offset)) slots[offset >> 4] = entry.fn;
+            const uint32_t offset = entry.addr - kImageStart;
+            if (image_slot(offset)) recomp_image_targets[offset >> 4] = reinterpret_cast<Target>(entry.fn);
         }
     }
-};
-const ImageIndex g_image;
+} const g_fill_targets;
 
 // Imports, dynamically resolved shims and COM thunks share the last MiB.
 std::atomic<recomp_fn> g_allocated[((uint64_t{1} << 32) - kThunkBase) >> 4]{};
@@ -49,7 +62,10 @@ bool allocated_slot(uint32_t addr) {
 }
 inline recomp_fn direct_target(uint32_t addr) {
     const uint32_t offset = addr - kImageStart;
-    if (image_slot(offset)) return g_image.slots[offset >> 4];
+    if (image_slot(offset)) {
+        const Target t = recomp_image_targets[offset >> 4];
+        return t == recomp_call ? nullptr : reinterpret_cast<recomp_fn>(t);
+    }
     if (allocated_slot(addr))
         return g_allocated[(addr - kThunkBase) >> 4].load(std::memory_order_acquire);
     return nullptr;
@@ -81,7 +97,7 @@ uint32_t alloc_thunk(recomp_fn fn) {
 }
 
 void register_thunk(uint32_t addr, recomp_fn fn) {
-#if defined(__SWITCH2__) || defined(DIRT2_TEST_DIRECT_THUNKS)
+#if DIRECT_TARGETS
     // A nonstandard image can have generated functions in the reserved range.
     // Keep those addresses on the ordinary path so generated code wins.
     if (allocated_slot(addr) && (!recomp_fn_count || addr > recomp_fn_table[recomp_fn_count - 1].addr)) {
@@ -143,7 +159,7 @@ void invalidate_cached() { g_cache_generation.fetch_add(1, std::memory_order_rel
 }  // namespace
 
 recomp_fn lookup(uint32_t addr) {
-#if defined(__SWITCH2__) || defined(DIRT2_TEST_DIRECT_THUNKS)
+#if DIRECT_TARGETS
     if (auto fn = direct_target(addr)) return fn;
     if (allocated_slot(addr)) return lookup_slow(addr);
 #endif
@@ -184,10 +200,10 @@ uint32_t invoke(X86* c, uint32_t addr, std::initializer_list<uint32_t> args, boo
 
 }  // namespace rt
 
-#if defined(__SWITCH2__) || defined(DIRT2_TEST_DIRECT_THUNKS)
-[[gnu::noinline]] static void call_fallback(X86* c, uint32_t target);
+#if DIRECT_TARGETS
+[[gnu::noinline]] static void RECOMP_FN call_fallback(X86* c, uint32_t target);
 
-extern "C" void recomp_call(X86* c, uint32_t target) {
+extern "C" void RECOMP_FN recomp_call(X86* c, uint32_t target) {
     // Keep the entire common case a tail call. TLS, profiling scopes and
     // unknown-target recovery would otherwise require saving registers here.
 #if defined(__SWITCH__) && !defined(DIRT2_SWITCH_RELEASE)
@@ -197,9 +213,9 @@ extern "C" void recomp_call(X86* c, uint32_t target) {
     if (auto fn = rt::direct_target(target)) return fn(c);
     return call_fallback(c, target);
 }
-static void call_fallback(X86* c, uint32_t target) {
+static void RECOMP_FN call_fallback(X86* c, uint32_t target) {
 #else
-extern "C" void recomp_call(X86* c, uint32_t target) {
+extern "C" void RECOMP_FN recomp_call(X86* c, uint32_t target) {
 #endif
     if (recomp_fn fn = rt::lookup(target)) {
 #if defined(__SWITCH__) && !defined(DIRT2_SWITCH_RELEASE)

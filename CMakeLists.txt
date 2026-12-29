@@ -262,7 +262,22 @@ endif()
 
 # Recompiled game: built from the lifter output when it exists.
 set(DIRT2_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Lifter output directory")
+# Output of an older recompiler has another calling convention and lacks the hooks
+# that shims/ now defines. The recompiler itself still builds, to lift again.
+set(_gen_outdated OFF)
 if(EXISTS "${DIRT2_GENERATED_DIR}/sources.txt")
+  file(STRINGS "${DIRT2_GENERATED_DIR}/src/funcs.h" _gen_abi REGEX "RECOMP_FN" LIMIT_COUNT 1)
+  if(NOT _gen_abi)
+    set(_gen_outdated ON)
+  endif()
+endif()
+if(_gen_outdated)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DIRT2_GENERATED_DIR}/sources.txt"
+    "${DIRT2_GENERATED_DIR}/src/funcs.h")
+  set(_gen_message "${DIRT2_GENERATED_DIR} was written by an older recompiler: build the 'recomp' target and run 'recomp lift' again (README.md)")
+  message(WARNING "${_gen_message}")
+  add_custom_target(dirt2 ALL COMMAND ${CMAKE_COMMAND} -E echo "${_gen_message}" COMMAND ${CMAKE_COMMAND} -E false VERBATIM)
+elseif(EXISTS "${DIRT2_GENERATED_DIR}/sources.txt")
   file(STRINGS "${DIRT2_GENERATED_DIR}/sources.txt" _gen)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DIRT2_GENERATED_DIR}/sources.txt")
   list(TRANSFORM _gen PREPEND "${DIRT2_GENERATED_DIR}/")

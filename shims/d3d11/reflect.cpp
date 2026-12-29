@@ -91,17 +91,17 @@ uint32_t copy_desc(uint32_t dst, uint32_t src, uint32_t size) {
 }
 
 // ---- ID3D11ShaderReflectionType: [0] vtable, [4] desc (28 bytes), [8] members (n objs), [12] member names ----
-void type_get_desc(X86* c) {
+void RECOMP_FN type_get_desc(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     ret(c, obj ? copy_desc(rd32(c->esp + 8), rd32(obj + 4), 28) : kE_FAIL, 1);
 }
-void type_member_by_index(X86* c) {
+void RECOMP_FN type_member_by_index(X86* c) {
     const uint32_t obj = rd32(c->esp + 4), i = rd32(c->esp + 8);
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
     const uint32_t n = desc ? rd32(desc + 20) : 0;  // Members
     ret(c, desc && i < n ? rd32(rd32(obj + 8) + 4 * i) : 0, 1);
 }
-void type_member_by_name(X86* c) {
+void RECOMP_FN type_member_by_name(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     const std::string name = rt::host_str(rd32(c->esp + 8));
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
@@ -111,38 +111,38 @@ void type_member_by_name(X86* c) {
         if (name == rt::host_str(rd32(rd32(obj + 12) + 4 * i))) r = rd32(rd32(obj + 8) + 4 * i);
     ret(c, r, 1);
 }
-void type_member_name(X86* c) {
+void RECOMP_FN type_member_name(X86* c) {
     const uint32_t obj = rd32(c->esp + 4), i = rd32(c->esp + 8);
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
     ret(c, desc && i < rd32(desc + 20) ? rd32(rd32(obj + 12) + 4 * i) : 0, 1);
 }
-void type_is_equal(X86* c) { ret(c, rd32(c->esp + 4) == rd32(c->esp + 8) ? 0 : 1, 1); }  // S_OK / S_FALSE
+void RECOMP_FN type_is_equal(X86* c) { ret(c, rd32(c->esp + 4) == rd32(c->esp + 8) ? 0 : 1, 1); }  // S_OK / S_FALSE
 
 // ---- ID3D11ShaderReflectionVariable: [0] vtable, [4] desc (20 bytes), [8] type obj, [12] buffer obj ----
-void var_get_desc(X86* c) {
+void RECOMP_FN var_get_desc(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     ret(c, obj ? copy_desc(rd32(c->esp + 8), rd32(obj + 4), 20) : kE_FAIL, 1);
 }
-void var_get_type(X86* c) {
+void RECOMP_FN var_get_type(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     ret(c, obj ? rd32(obj + 8) : 0, 0);
 }
-void var_get_buffer(X86* c) {
+void RECOMP_FN var_get_buffer(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     ret(c, obj ? rd32(obj + 12) : 0, 0);
 }
 
 // ---- ID3D11ShaderReflectionConstantBuffer: [0] vtable, [4] desc (20 bytes), [8] vars, [12] var names ----
-void cb_get_desc(X86* c) {
+void RECOMP_FN cb_get_desc(X86* c) {  //-V524 both objects keep a 20-byte description at +4
     const uint32_t obj = rd32(c->esp + 4);
     ret(c, obj ? copy_desc(rd32(c->esp + 8), rd32(obj + 4), 20) : kE_FAIL, 1);
 }
-void cb_var_by_index(X86* c) {
+void RECOMP_FN cb_var_by_index(X86* c) {
     const uint32_t obj = rd32(c->esp + 4), i = rd32(c->esp + 8);
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
     ret(c, desc && i < rd32(desc + 8) ? rd32(rd32(obj + 8) + 4 * i) : rd32(obj + 16), 1);
 }
-void cb_var_by_name(X86* c) {
+void RECOMP_FN cb_var_by_name(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     const std::string name = rt::host_str(rd32(c->esp + 8));
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
@@ -157,17 +157,17 @@ void cb_var_by_name(X86* c) {
 }
 
 // ---- ID3D11ShaderReflection (d3dcompiler_42) ----
-void refl_qi(X86* c) {
+void RECOMP_FN refl_qi(X86* c) {
     const uint32_t obj = rd32(c->esp + 4), out = rd32(c->esp + 12);
     if (Reflector* r = self_of(c)) ++r->refs;
     if (out) wr32(out, obj);
     ret(c, kSE_OK, 2);
 }
-void refl_addref(X86* c) {
+void RECOMP_FN refl_addref(X86* c) {
     Reflector* r = self_of(c);
     ret(c, r ? ++r->refs : 0, 0);
 }
-void refl_release(X86* c) {
+void RECOMP_FN refl_release(X86* c) {
     Reflector* r = self_of(c);
     uint32_t n = 0;
     if (r && (n = --r->refs) == 0) {
@@ -179,16 +179,16 @@ void refl_release(X86* c) {
     }
     ret(c, n, 0);
 }
-void refl_get_desc(X86* c) {
+void RECOMP_FN refl_get_desc(X86* c) {
     Reflector* r = self_of(c);
     ret(c, r ? copy_desc(rd32(c->esp + 8), r->desc, 35 * 4) : kE_FAIL, 1);
 }
-void refl_cb_by_index(X86* c) {
+void RECOMP_FN refl_cb_by_index(X86* c) {
     Reflector* r = self_of(c);
     const uint32_t i = rd32(c->esp + 8);
     ret(c, r ? (i < r->cbs.size() ? r->cbs[i] : r->null_cb) : 0, 1);
 }
-void refl_cb_by_name(X86* c) {
+void RECOMP_FN refl_cb_by_name(X86* c) {
     Reflector* r = self_of(c);
     const std::string name = rt::host_str(rd32(c->esp + 8));
     uint32_t v = r ? r->null_cb : 0;
@@ -197,7 +197,7 @@ void refl_cb_by_name(X86* c) {
             if (r->cb_names[i] == name) v = r->cbs[i];
     ret(c, v, 1);
 }
-void refl_binding(X86* c) {
+void RECOMP_FN refl_binding(X86* c) {
     Reflector* r = self_of(c);
     const uint32_t i = rd32(c->esp + 8);
     ret(c, r && i < r->binds.size() ? copy_desc(rd32(c->esp + 12), r->binds[i], 32) : kE_INVALIDARG, 2);
@@ -205,19 +205,19 @@ void refl_binding(X86* c) {
 uint32_t sig_desc(const std::vector<uint32_t>& v, uint32_t i, uint32_t dst) {
     return i < v.size() ? copy_desc(dst, v[i], 24) : kE_INVALIDARG;
 }
-void refl_input(X86* c) {
+void RECOMP_FN refl_input(X86* c) {
     Reflector* r = self_of(c);
     ret(c, r ? sig_desc(r->inputs, rd32(c->esp + 8), rd32(c->esp + 12)) : kE_FAIL, 2);
 }
-void refl_output(X86* c) {
+void RECOMP_FN refl_output(X86* c) {
     Reflector* r = self_of(c);
     ret(c, r ? sig_desc(r->outputs, rd32(c->esp + 8), rd32(c->esp + 12)) : kE_FAIL, 2);
 }
-void refl_patch(X86* c) {
+void RECOMP_FN refl_patch(X86* c) {
     Reflector* r = self_of(c);
     ret(c, r ? sig_desc(r->patch, rd32(c->esp + 8), rd32(c->esp + 12)) : kE_FAIL, 2);
 }
-void refl_var_by_name(X86* c) {
+void RECOMP_FN refl_var_by_name(X86* c) {
     Reflector* r = self_of(c);
     const std::string name = rt::host_str(rd32(c->esp + 8));
     uint32_t v = r ? r->null_var : 0;
@@ -226,7 +226,7 @@ void refl_var_by_name(X86* c) {
             if (n == name) v = obj;
     ret(c, v, 1);
 }
-void refl_binding_by_name(X86* c) {
+void RECOMP_FN refl_binding_by_name(X86* c) {
     Reflector* r = self_of(c);
     const std::string name = rt::host_str(rd32(c->esp + 8));
     uint32_t hr = kE_INVALIDARG;
@@ -235,13 +235,13 @@ void refl_binding_by_name(X86* c) {
             if (r->bind_names[i] == name) hr = copy_desc(rd32(c->esp + 12), r->binds[i], 32);
     ret(c, hr, 2);
 }
-void refl_mov(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->mov : 0, 0); }
-void refl_movc(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->movc : 0, 0); }
-void refl_conv(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->conv : 0, 0); }
-void refl_bitwise(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->bitwise : 0, 0); }
-void refl_gs_input(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->gs_input : 0, 0); }
-void refl_is_level9(X86* c) { ret(c, 0, 0); }
-void refl_sample_freq(X86* c) { Reflector* r = self_of(c); ret(c, r && r->sample_freq, 0); }
+void RECOMP_FN refl_mov(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->mov : 0, 0); }
+void RECOMP_FN refl_movc(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->movc : 0, 0); }
+void RECOMP_FN refl_conv(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->conv : 0, 0); }
+void RECOMP_FN refl_bitwise(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->bitwise : 0, 0); }
+void RECOMP_FN refl_gs_input(X86* c) { Reflector* r = self_of(c); ret(c, r ? r->gs_input : 0, 0); }
+void RECOMP_FN refl_is_level9(X86* c) { ret(c, 0, 0); }
+void RECOMP_FN refl_sample_freq(X86* c) { Reflector* r = self_of(c); ret(c, r && r->sample_freq, 0); }
 
 uint32_t make_vtable(std::initializer_list<recomp_fn> fns) {
     const uint32_t vt = rt::heap_alloc(uint32_t(fns.size() * 4));

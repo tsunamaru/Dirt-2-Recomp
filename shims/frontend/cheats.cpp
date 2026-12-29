@@ -79,7 +79,7 @@ uint32_t motorhome_services(X86* c, uint32_t flow) {
     return rd32(state + kStateServices);
 }
 
-void flow_update(X86* c) {
+void RECOMP_FN flow_update(X86* c) {
     if (g_requested) {
         const uint32_t flow = c->ecx;
         if (const uint32_t services = motorhome_services(c, flow)) {

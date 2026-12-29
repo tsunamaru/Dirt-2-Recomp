@@ -1,6 +1,16 @@
 # Lifted functions the host replaces (recomp lift --hooks). One hex address per
-# line; the lifted body becomes f_<addr>_orig and the host defines f_<addr>.
+# line; the lifted body becomes f_<addr>_orig, which f_<addr> calls unless the
+# host defines its own. "cdecl N" after the address: the host defines
+# uint32_t h_<addr>(N arguments) instead, which returns eax and touches no other
+# guest register.
 # 01161960  localisation lookup (table, id) -> text, or 0: shims/frontend/menu_patch.cpp
 01161960
 # 00CD70D0  envmap list walk, run over a copy of the list: shims/misc/envmap_list.cpp
 00CD70D0
+# 011D5F30, 011D5EB0  the C runtime's memcpy/memmove and memset: shims/misc/crt_memory.cpp
+011D5F30 cdecl 3
+011D5EB0 cdecl 3
+# 00FA0220, 00FA0FB0, 00FA1240  constant-buffer uploads (DX11 renderer only): shims/d3d11/bridge.cpp
+00FA0220
+00FA0FB0
+00FA1240

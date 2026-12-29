@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 MARKER = "/* 00EC879B: cmp ebx, 0x1E0 */"
-CHECK = re.compile(re.escape(MARKER) + r"(\s*\{\s*const uint32_t a = c->ebx, b = )0x1E0u;")
+CHECK = re.compile(re.escape(MARKER) + r"(\s*\{\s*const uint32_t a = (?:c->)?ebx, b = )0x1E0u;")
 
 
 def patch(source):

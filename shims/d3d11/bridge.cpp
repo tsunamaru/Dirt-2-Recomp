@@ -232,36 +232,36 @@ namespace {
 #include "frame_capture.inc"
 #endif
 
-void dev_create_buffer(X86* c);
-void dev_create_texture1d(X86* c);
-void dev_create_texture2d(X86* c);
-void dev_create_texture3d(X86* c);
-void dev_create_input_layout(X86* c);
-void ctx_map(X86* c);
-void ctx_unmap(X86* c);
-void ctx_copy_resource(X86* c);
-void ctx_copy_region(X86* c);
-void factory_create_swap_chain(X86* c);
+void RECOMP_FN dev_create_buffer(X86* c);
+void RECOMP_FN dev_create_texture1d(X86* c);
+void RECOMP_FN dev_create_texture2d(X86* c);
+void RECOMP_FN dev_create_texture3d(X86* c);
+void RECOMP_FN dev_create_input_layout(X86* c);
+void RECOMP_FN ctx_map(X86* c);
+void RECOMP_FN ctx_unmap(X86* c);
+void RECOMP_FN ctx_copy_resource(X86* c);
+void RECOMP_FN ctx_copy_region(X86* c);
+void RECOMP_FN factory_create_swap_chain(X86* c);
 #if defined(_WIN32)
-void factory_make_window_association(X86* c);
+void RECOMP_FN factory_make_window_association(X86* c);
 #endif
-void swap_get_desc(X86* c);
-void swap_present(X86* c);
-void swap_set_fullscreen_state(X86* c);
-void swap_get_fullscreen_state(X86* c);
-void swap_resize_buffers(X86* c);
-void swap_resize_target(X86* c);
-void output_get_modes(X86* c);
-void output_find_mode(X86* c);
-void adapter_get_desc(X86* c);
-void adapter1_get_desc1(X86* c);
-void output_get_desc(X86* c);
+void RECOMP_FN swap_get_desc(X86* c);
+void RECOMP_FN swap_present(X86* c);
+void RECOMP_FN swap_set_fullscreen_state(X86* c);
+void RECOMP_FN swap_get_fullscreen_state(X86* c);
+void RECOMP_FN swap_resize_buffers(X86* c);
+void RECOMP_FN swap_resize_target(X86* c);
+void RECOMP_FN output_get_modes(X86* c);
+void RECOMP_FN output_find_mode(X86* c);
+void RECOMP_FN adapter_get_desc(X86* c);
+void RECOMP_FN adapter1_get_desc1(X86* c);
+void RECOMP_FN output_get_desc(X86* c);
 
 #if defined(__SWITCH2__) && defined(DIRT2_D3D11_DXVK)
 // These setters all take (first slot, count, input array). Keep the native
 // call synchronous and resolve every proxy, including null unbinds.
 template <typename T, void (ID3D11DeviceContext::*Set)(UINT, UINT, T* const*)>
-void bind_inputs(X86* c) {
+void RECOMP_FN bind_inputs(X86* c) {
     auto* context = static_cast<ID3D11DeviceContext*>(to_receiver(rd32(c->esp + 4)));
     if (context) {
         const UINT start = rd32(c->esp + 8);
@@ -574,7 +574,7 @@ void record_exposure_copy(uint32_t context, uint32_t proxy, ID3D11Resource* dst,
     g_exposure_copies[proxy] = stamp;
     g_exposure_latest[context] = stamp;
 }
-void ctx_copy_resource(X86* c) {
+void RECOMP_FN ctx_copy_resource(X86* c) {
     const Args a{c};
     auto* self = static_cast<ID3D11DeviceContext*>(to_receiver(a[0]));
     auto* dst = static_cast<ID3D11Resource*>(to_host(a[1]));
@@ -582,7 +582,7 @@ void ctx_copy_resource(X86* c) {
     if (self && dst && src) { self->CopyResource(dst, src); record_exposure_copy(a[0], a[1], dst, src); }
     c->esp += 4 * 4;
 }
-void ctx_copy_region(X86* c) {
+void RECOMP_FN ctx_copy_region(X86* c) {
     const Args a{c};
     auto* self = static_cast<ID3D11DeviceContext*>(to_receiver(a[0]));
     auto* dst = static_cast<ID3D11Resource*>(to_host(a[1]));
@@ -634,7 +634,7 @@ uint32_t mapped_size(ID3D11Resource* r, UINT sub, const D3D11_MAPPED_SUBRESOURCE
 }
 
 // Map(resource, subresource, type, flags, D3D11_MAPPED_SUBRESOURCE*)
-void ctx_map(X86* c) {
+void RECOMP_FN ctx_map(X86* c) {
 #if defined(DIRT2_D3D11_DXVK) && defined(__SWITCH__)
     BridgeTimer total_timer(g_bridge_map_ns);
 #endif
@@ -836,7 +836,7 @@ void ctx_map(X86* c) {
 }
 
 // Unmap(resource, subresource)
-void ctx_unmap(X86* c) {
+void RECOMP_FN ctx_unmap(X86* c) {
 #if defined(DIRT2_D3D11_DXVK) && defined(__SWITCH__)
     BridgeTimer total_timer(g_bridge_unmap_ns);
 #endif
@@ -903,7 +903,7 @@ void ctx_unmap(X86* c) {
 // ---- creation with initial data ----
 
 // CreateBuffer(desc, init, **buffer)
-void dev_create_buffer(X86* c) {
+void RECOMP_FN dev_create_buffer(X86* c) {
     const Args a{c};
     auto* self = static_cast<ID3D11Device*>(to_host(a[0]));
     const auto* desc = a.ptr<D3D11_BUFFER_DESC>(1);
@@ -951,24 +951,24 @@ void create_texture(X86* c, uint32_t subresources) {
     c->esp += 4 * 5;
 }
 
-void dev_create_texture1d(X86* c) {
+void RECOMP_FN dev_create_texture1d(X86* c) {
     const auto* d = Args{c}.ptr<D3D11_TEXTURE1D_DESC>(1);
     create_texture<D3D11_TEXTURE1D_DESC, ID3D11Texture1D, &ID3D11Device::CreateTexture1D>(
         c, d ? mip_count(d->MipLevels, d->Width) * d->ArraySize : 0);
 }
-void dev_create_texture2d(X86* c) {
+void RECOMP_FN dev_create_texture2d(X86* c) {
     const auto* d = Args{c}.ptr<D3D11_TEXTURE2D_DESC>(1);
     create_texture<D3D11_TEXTURE2D_DESC, ID3D11Texture2D, &ID3D11Device::CreateTexture2D>(
         c, d ? mip_count(d->MipLevels, d->Width, d->Height) * d->ArraySize : 0);
 }
-void dev_create_texture3d(X86* c) {
+void RECOMP_FN dev_create_texture3d(X86* c) {
     const auto* d = Args{c}.ptr<D3D11_TEXTURE3D_DESC>(1);
     create_texture<D3D11_TEXTURE3D_DESC, ID3D11Texture3D, &ID3D11Device::CreateTexture3D>(
         c, d ? mip_count(d->MipLevels, d->Width, d->Height, d->Depth) : 0);
 }
 
 // CreateInputLayout(descs, n, bytecode, length, **layout): 28-byte guest elements.
-void dev_create_input_layout(X86* c) {
+void RECOMP_FN dev_create_input_layout(X86* c) {
     const Args a{c};
     auto* self = static_cast<ID3D11Device*>(to_host(a[0]));
     const uint32_t g = a[1], n = a[2];
@@ -996,7 +996,7 @@ void dev_create_input_layout(X86* c) {
 // ---- DXGI ----
 
 // IDXGIFactory::CreateSwapChain(device, desc, **swapchain)
-void factory_create_swap_chain(X86* c) {
+void RECOMP_FN factory_create_swap_chain(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGIFactory*>(to_host(a[0]));
     IUnknown* dev = to_host(a[1]);
@@ -1028,13 +1028,13 @@ void factory_create_swap_chain(X86* c) {
 
 #if defined(_WIN32)
 // MakeWindowAssociation(window, flags): own_window() has decided this.
-void factory_make_window_association(X86* c) {
+void RECOMP_FN factory_make_window_association(X86* c) {
     c->eax = uint32_t(S_OK);
     c->esp += 4 * 4;
 }
 #endif
 
-void swap_get_desc(X86* c) {
+void RECOMP_FN swap_get_desc(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGISwapChain*>(to_host(a[0]));
     DXGI_SWAP_CHAIN_DESC d{};
@@ -1236,7 +1236,7 @@ void profile_dx11_frame(IDXGISwapChain* self, double present_ms) {
 #endif
 
 // Present(sync interval, flags): the render thread parks here in the background.
-void swap_present(X86* c) {
+void RECOMP_FN swap_present(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGISwapChain*>(to_host(a[0]));
     ++g_present_frames;
@@ -1283,7 +1283,7 @@ void swap_present(X86* c) {
 }
 
 // Fullscreen is borderless desktop fullscreen on the swap chain's window.
-void swap_set_fullscreen_state(X86* c) {
+void RECOMP_FN swap_set_fullscreen_state(X86* c) {
     const Args a{c};
     platform::Window w = nullptr;
     {
@@ -1301,7 +1301,7 @@ void swap_set_fullscreen_state(X86* c) {
 
 // ResizeBuffers(count, width, height, format, flags): 0 means the window's
 // size, which DXMT's native (headless) build answers with 1024x1024.
-void swap_resize_buffers(X86* c) {
+void RECOMP_FN swap_resize_buffers(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGISwapChain*>(to_host(a[0]));
     uint32_t w = a[2], h = a[3];
@@ -1330,7 +1330,7 @@ void swap_resize_buffers(X86* c) {
 }
 
 #ifdef DIRT2_D3D11_RENDER_MODES
-void swap_resize_target(X86* c) {
+void RECOMP_FN swap_resize_target(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGISwapChain*>(to_host(a[0]));
     const auto* mode = a.ptr<DXGI_MODE_DESC>(1);
@@ -1366,7 +1366,7 @@ void swap_resize_target(X86* c) {
     c->eax = uint32_t(hr); c->esp += 4 * 3;
 }
 
-void output_get_modes(X86* c) {
+void RECOMP_FN output_get_modes(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGIOutput*>(to_host(a[0]));
     auto* count = a.ptr<UINT>(3);
@@ -1388,7 +1388,7 @@ void output_get_modes(X86* c) {
     c->eax = uint32_t(hr); c->esp += 4 * 6;
 }
 
-void output_find_mode(X86* c) {
+void RECOMP_FN output_find_mode(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGIOutput*>(to_host(a[0]));
     const auto* requested = a.ptr<DXGI_MODE_DESC>(1);
@@ -1415,7 +1415,7 @@ void output_find_mode(X86* c) {
 }
 #endif
 
-void swap_get_fullscreen_state(X86* c) {
+void RECOMP_FN swap_get_fullscreen_state(X86* c) {
     const Args a{c};
     bool fs;
     {
@@ -1444,7 +1444,7 @@ void adapter_desc_out(uint32_t g, const DXGI_ADAPTER_DESC& d) {
     wr32(g + 288, uint32_t(d.AdapterLuid.HighPart));
 }
 
-void adapter_get_desc(X86* c) {
+void RECOMP_FN adapter_get_desc(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGIAdapter*>(to_host(a[0]));
     DXGI_ADAPTER_DESC d{};
@@ -1454,7 +1454,7 @@ void adapter_get_desc(X86* c) {
     c->esp += 4 * 3;
 }
 
-void adapter1_get_desc1(X86* c) {
+void RECOMP_FN adapter1_get_desc1(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGIAdapter1*>(to_host(a[0]));
     DXGI_ADAPTER_DESC1 d{};
@@ -1473,7 +1473,7 @@ void adapter1_get_desc1(X86* c) {
 }
 
 // DXGI_OUTPUT_DESC: DeviceName[32] WCHAR, RECT, BOOL, rotation, HMONITOR (a guest handle).
-void output_get_desc(X86* c) {
+void RECOMP_FN output_get_desc(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGIOutput*>(to_host(a[0]));
     DXGI_OUTPUT_DESC d{};

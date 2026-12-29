@@ -104,11 +104,11 @@ void test_memory() {
     const uint32_t below = depth ? recurse(depth - 1) : 0;
     return below + (frame[0] == char(depth));
 }
-void guest_recurse(X86* c) {
+void RECOMP_FN guest_recurse(X86* c) {
     c->eax = recurse(rd32(c->esp + 4));
     c->esp += 8;
 }
-void guest_exit(X86* c) {
+void RECOMP_FN guest_exit(X86* c) {
     // ExitThread from under host frames, as a shim's callback would.
     std::function<void(int)> nest = [&](int n) {
         if (n) nest(n - 1);
@@ -117,7 +117,7 @@ void guest_exit(X86* c) {
     nest(20);
 }
 std::atomic<bool> g_release{false};
-void guest_wait(X86* c) {
+void RECOMP_FN guest_wait(X86* c) {
     while (!g_release) Sleep(1);
     c->eax = 0;
     c->esp += 8;
@@ -294,7 +294,7 @@ void test_network() {
     frame[n % 4096] = 1;
     return n == ~0u ? 0 : overflow(n + 1) + frame[n % 4096];
 }
-void guest_overflow(X86* c) { c->eax = overflow(0); }
+void RECOMP_FN guest_overflow(X86* c) { c->eax = overflow(0); }
 
 // Runs a test that ends its process, and passes on its output and exit code
 // (ctest itself counts an exception code as a failure, whatever was printed).

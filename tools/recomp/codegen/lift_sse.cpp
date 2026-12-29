@@ -1,5 +1,8 @@
 // SSE / SSE2 instructions, emitted as portable lane-wise C on the XMM union.
-// Clang vectorises most of these back to NEON on ARM64.
+// Clang vectorises most of these back to NEON on ARM64. x86 hosts use the
+// intrinsics of lift_sse_x86.cpp instead.
+#include <utility>
+
 #include "codegen/fn_lifter.h"
 
 namespace recomp {
@@ -16,7 +19,21 @@ int xr(const ZydisDecodedOperand& o) { return o.reg.value - ZYDIS_REGISTER_XMM0;
 
 }  // namespace
 
+// Both versions, under #if.
 bool FnLifter::lift_sse(LInsn& li) {
+    std::string before = std::exchange(out_, {});
+    if (!lift_sse_portable(li)) {
+        out_ = std::move(before);
+        return false;
+    }
+    const std::string portable = std::exchange(out_, {});
+    const bool x86 = lift_sse_x86(li);
+    const std::string native = std::exchange(out_, std::move(before));
+    out_ += x86 && native != portable ? "#if RECOMP_SSE\n" + native + "#else\n" + portable + "#endif\n" : portable;
+    return true;
+}
+
+bool FnLifter::lift_sse_portable(LInsn& li) {
     const Insn& in = li.in;
     const ZydisMnemonic m = in.mnem();
     const int n = in.nops();
@@ -32,14 +49,14 @@ bool FnLifter::lift_sse(LInsn& li) {
     const uint32_t imm = n > 2 && in.op(2).type == ZYDIS_OPERAND_TYPE_IMMEDIATE ? uint32_t(in.op(2).imm.value.u)
                          : (o1 && o1->type == ZYDIS_OPERAND_TYPE_IMMEDIATE ? uint32_t(o1->imm.value.u) : 0);
 
-    auto D = [&]() { return std::format("c->xmm[{}]", xr(o0)); };
+    auto D = [&]() { return std::format("xmm{}", xr(o0)); };
     // Full 128-bit source (register or m128).
     auto src128 = [&](const ZydisDecodedOperand& o) {
-        return is_xmm(o) ? std::format("c->xmm[{}]", xr(o)) : std::format("rd128({})", ea(o));
+        return is_xmm(o) ? std::format("xmm{}", xr(o)) : std::format("rd128({})", ea(o));
     };
     // Source whose memory form is narrower than 128 bits (low lanes only).
     auto src_lo = [&](const ZydisDecodedOperand& o) {
-        if (is_xmm(o)) return std::format("c->xmm[{}]", xr(o));
+        if (is_xmm(o)) return std::format("xmm{}", xr(o));
         if (o.size == 64) return std::format("(XMM){{ .q = {{ rd64({}), 0 }} }}", ea(o));
         if (o.size == 32) return std::format("(XMM){{ .u = {{ rd32({}), 0, 0, 0 }} }}", ea(o));
         return std::format("rd128({})", ea(o));
@@ -65,20 +82,20 @@ bool FnLifter::lift_sse(LInsn& li) {
         line("#endif");
     };
     auto scalar_ss = [&](const std::string& expr_tmpl) {
-        const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1));
-        const std::string d = std::format("c->xmm[{}].f[0]", xr(o0));
+        const std::string s = is_xmm(*o1) ? std::format("xmm{}.f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1));
+        const std::string d = std::format("xmm{}.f[0]", xr(o0));
         line("{} = {};", d, std::vformat(expr_tmpl, std::make_format_args(d, s)));
     };
     auto scalar_sd = [&](const std::string& expr_tmpl) {
-        const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1));
-        const std::string d = std::format("c->xmm[{}].d[0]", xr(o0));
+        const std::string s = is_xmm(*o1) ? std::format("xmm{}.d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1));
+        const std::string d = std::format("xmm{}.d[0]", xr(o0));
         line("{} = {};", d, std::vformat(expr_tmpl, std::make_format_args(d, s)));
     };
     auto comis = [&](bool dbl) {
         const char* l = dbl ? "d" : "f";
-        const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].{}[0]", xr(*o1), l)
+        const std::string s = is_xmm(*o1) ? std::format("xmm{}.{}[0]", xr(*o1), l)
                                           : std::format("{}({})", dbl ? "rdf64" : "rdf32", ea(*o1));
-        line("const double a = c->xmm[{}].{}[0], b = {};", xr(o0), l, s);
+        line("const double a = xmm{}.{}[0], b = {};", xr(o0), l, s);
         line("const uint32_t un = (a != a) || (b != b);");
         if (need & F_ZF) line("zf = un || a == b;");
         if (need & F_PF) line("pf = un;");
@@ -96,37 +113,37 @@ bool FnLifter::lift_sse(LInsn& li) {
             raw(wr(o0, is_xmm(*o1) ? rd(*o1) : std::format("rd128({})", ea(*o1))));
             return true;
         case ZYDIS_MNEMONIC_MOVSS:
-            if (!is_xmm(o0)) line("wrf32({}, c->xmm[{}].f[0]);", ea(o0), xr(*o1));
-            else if (is_xmm(*o1)) line("c->xmm[{}].u[0] = c->xmm[{}].u[0];", xr(o0), xr(*o1));
+            if (!is_xmm(o0)) line("wrf32({}, xmm{}.f[0]);", ea(o0), xr(*o1));
+            else if (is_xmm(*o1)) line("xmm{}.u[0] = xmm{}.u[0];", xr(o0), xr(*o1));
             else line("{} = (XMM){{ .u = {{ rd32({}), 0, 0, 0 }} }};", D(), ea(*o1));
             return true;
         case ZYDIS_MNEMONIC_MOVSD:
-            if (!is_xmm(o0)) line("wr64({}, c->xmm[{}].q[0]);", ea(o0), xr(*o1));
-            else if (is_xmm(*o1)) line("c->xmm[{}].q[0] = c->xmm[{}].q[0];", xr(o0), xr(*o1));
+            if (!is_xmm(o0)) line("wr64({}, xmm{}.q[0]);", ea(o0), xr(*o1));
+            else if (is_xmm(*o1)) line("xmm{}.q[0] = xmm{}.q[0];", xr(o0), xr(*o1));
             else line("{} = (XMM){{ .q = {{ rd64({}), 0 }} }};", D(), ea(*o1));
             return true;
         case ZYDIS_MNEMONIC_MOVQ:
-            if (!is_xmm(o0)) line("wr64({}, c->xmm[{}].q[0]);", ea(o0), xr(*o1));
-            else if (is_xmm(*o1)) line("{} = (XMM){{ .q = {{ c->xmm[{}].q[0], 0 }} }};", D(), xr(*o1));
+            if (!is_xmm(o0)) line("wr64({}, xmm{}.q[0]);", ea(o0), xr(*o1));
+            else if (is_xmm(*o1)) line("{} = (XMM){{ .q = {{ xmm{}.q[0], 0 }} }};", D(), xr(*o1));
             else line("{} = (XMM){{ .q = {{ rd64({}), 0 }} }};", D(), ea(*o1));
             return true;
         case ZYDIS_MNEMONIC_MOVD:
             if (is_xmm(o0)) line("{} = (XMM){{ .u = {{ {}, 0, 0, 0 }} }};", D(), rd(*o1));
-            else raw(wr(o0, std::format("c->xmm[{}].u[0]", xr(*o1))));
+            else raw(wr(o0, std::format("xmm{}.u[0]", xr(*o1))));
             return true;
         case ZYDIS_MNEMONIC_MOVLPS: case ZYDIS_MNEMONIC_MOVLPD:
-            if (is_xmm(o0)) line("c->xmm[{}].q[0] = rd64({});", xr(o0), ea(*o1));
-            else line("wr64({}, c->xmm[{}].q[0]);", ea(o0), xr(*o1));
+            if (is_xmm(o0)) line("xmm{}.q[0] = rd64({});", xr(o0), ea(*o1));
+            else line("wr64({}, xmm{}.q[0]);", ea(o0), xr(*o1));
             return true;
         case ZYDIS_MNEMONIC_MOVHPS: case ZYDIS_MNEMONIC_MOVHPD:
-            if (is_xmm(o0)) line("c->xmm[{}].q[1] = rd64({});", xr(o0), ea(*o1));
-            else line("wr64({}, c->xmm[{}].q[1]);", ea(o0), xr(*o1));
+            if (is_xmm(o0)) line("xmm{}.q[1] = rd64({});", xr(o0), ea(*o1));
+            else line("wr64({}, xmm{}.q[1]);", ea(o0), xr(*o1));
             return true;
         case ZYDIS_MNEMONIC_MOVLHPS:
-            line("c->xmm[{}].q[1] = c->xmm[{}].q[0];", xr(o0), xr(*o1));
+            line("xmm{}.q[1] = xmm{}.q[0];", xr(o0), xr(*o1));
             return true;
         case ZYDIS_MNEMONIC_MOVHLPS:
-            line("c->xmm[{}].q[0] = c->xmm[{}].q[1];", xr(o0), xr(*o1));
+            line("xmm{}.q[0] = xmm{}.q[1];", xr(o0), xr(*o1));
             return true;
 
         // ---- packed float arithmetic ----
@@ -266,15 +283,15 @@ bool FnLifter::lift_sse(LInsn& li) {
             return true;
         case ZYDIS_MNEMONIC_CMPSS: {
             // The result is an integer mask, so it is written through .u.
-            const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1));
-            line("c->xmm[{0}].u[0] = sse_cmp({1}, c->xmm[{0}].f[0], {2});", xr(o0), imm & 7, s);
+            const std::string s = is_xmm(*o1) ? std::format("xmm{}.f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1));
+            line("xmm{0}.u[0] = sse_cmp({1}, xmm{0}.f[0], {2});", xr(o0), imm & 7, s);
             return true;
         }
         case ZYDIS_MNEMONIC_CMPSD:
             if (in.ins.meta.isa_ext != ZYDIS_ISA_EXT_SSE2) return false;
             {
-                const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1));
-                line("c->xmm[{0}].q[0] = sse_cmp({1}, c->xmm[{0}].d[0], {2}) ? ~0ull : 0;", xr(o0), imm & 7, s);
+                const std::string s = is_xmm(*o1) ? std::format("xmm{}.d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1));
+                line("xmm{0}.q[0] = sse_cmp({1}, xmm{0}.d[0], {2}) ? ~0ull : 0;", xr(o0), imm & 7, s);
             }
             return true;
         case ZYDIS_MNEMONIC_COMISS: case ZYDIS_MNEMONIC_UCOMISS: comis(false); return true;
@@ -332,30 +349,30 @@ bool FnLifter::lift_sse(LInsn& li) {
 
         // ---- conversions ----
         case ZYDIS_MNEMONIC_CVTSI2SS:
-            line("c->xmm[{}].f[0] = (float)(int32_t){};", xr(o0), rd(*o1));
+            line("xmm{}.f[0] = (float)(int32_t){};", xr(o0), rd(*o1));
             return true;
         case ZYDIS_MNEMONIC_CVTSI2SD:
-            line("c->xmm[{}].d[0] = (double)(int32_t){};", xr(o0), rd(*o1));
+            line("xmm{}.d[0] = (double)(int32_t){};", xr(o0), rd(*o1));
             return true;
         case ZYDIS_MNEMONIC_CVTTSS2SI: case ZYDIS_MNEMONIC_CVTSS2SI: {
-            const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1));
+            const std::string s = is_xmm(*o1) ? std::format("xmm{}.f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1));
             raw(wr(o0, m == ZYDIS_MNEMONIC_CVTTSS2SI ? std::format("(uint32_t)cvt_f2i32({})", s)
                                                       : std::format("(uint32_t)cvt_round_i32(c, {})", s)));
             return true;
         }
         case ZYDIS_MNEMONIC_CVTTSD2SI: case ZYDIS_MNEMONIC_CVTSD2SI: {
-            const std::string s = is_xmm(*o1) ? std::format("c->xmm[{}].d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1));
+            const std::string s = is_xmm(*o1) ? std::format("xmm{}.d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1));
             raw(wr(o0, m == ZYDIS_MNEMONIC_CVTTSD2SI ? std::format("(uint32_t)cvt_f2i32({})", s)
                                                       : std::format("(uint32_t)cvt_round_i32(c, {})", s)));
             return true;
         }
         case ZYDIS_MNEMONIC_CVTSS2SD:
-            line("c->xmm[{}].d[0] = (double){};", xr(o0),
-                 is_xmm(*o1) ? std::format("c->xmm[{}].f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1)));
+            line("xmm{}.d[0] = (double){};", xr(o0),
+                 is_xmm(*o1) ? std::format("xmm{}.f[0]", xr(*o1)) : std::format("rdf32({})", ea(*o1)));
             return true;
         case ZYDIS_MNEMONIC_CVTSD2SS:
-            line("c->xmm[{}].f[0] = (float){};", xr(o0),
-                 is_xmm(*o1) ? std::format("c->xmm[{}].d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1)));
+            line("xmm{}.f[0] = (float){};", xr(o0),
+                 is_xmm(*o1) ? std::format("xmm{}.d[0]", xr(*o1)) : std::format("rdf64({})", ea(*o1)));
             return true;
         case ZYDIS_MNEMONIC_CVTPS2PD:
             line("const XMM s = {};", src_lo(*o1));
@@ -388,23 +405,23 @@ bool FnLifter::lift_sse(LInsn& li) {
 
         // ---- masks and lane access ----
         case ZYDIS_MNEMONIC_MOVMSKPS:
-            line("const XMM s = c->xmm[{}];", xr(*o1));
+            line("const XMM s = xmm{};", xr(*o1));
             raw(wr(o0, "(s.u[0] >> 31) | ((s.u[1] >> 31) << 1) | ((s.u[2] >> 31) << 2) | ((s.u[3] >> 31) << 3)"));
             return true;
         case ZYDIS_MNEMONIC_MOVMSKPD:
-            line("const XMM s = c->xmm[{}];", xr(*o1));
+            line("const XMM s = xmm{};", xr(*o1));
             raw(wr(o0, "(uint32_t)((s.q[0] >> 63) | ((s.q[1] >> 63) << 1))"));
             return true;
         case ZYDIS_MNEMONIC_PMOVMSKB:
-            line("const XMM s = c->xmm[{}]; uint32_t r = 0;", xr(*o1));
+            line("const XMM s = xmm{}; uint32_t r = 0;", xr(*o1));
             line("for (int k = 0; k < 16; ++k) r |= (uint32_t)(s.b[k] >> 7) << k;");
             raw(wr(o0, "r"));
             return true;
         case ZYDIS_MNEMONIC_PEXTRW:
-            raw(wr(o0, std::format("c->xmm[{}].w[{}]", xr(*o1), imm & 7)));
+            raw(wr(o0, std::format("xmm{}.w[{}]", xr(*o1), imm & 7)));
             return true;
         case ZYDIS_MNEMONIC_PINSRW:
-            line("c->xmm[{}].w[{}] = (uint16_t){};", xr(o0), imm & 7, rd(*o1));
+            line("xmm{}.w[{}] = (uint16_t){};", xr(o0), imm & 7, rd(*o1));
             return true;
 
         // ---- control ----

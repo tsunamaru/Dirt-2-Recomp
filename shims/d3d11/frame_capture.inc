@@ -110,11 +110,11 @@ void boundary() {
 }
 } // namespace frame_capture
 
-void ctx_capture_draw(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->Draw(a[1],a[2]); frame_capture::after(s,"Draw",rd32(c->esp)); } c->esp+=16; }
-void ctx_capture_indexed(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->DrawIndexed(a[1],a[2],int32_t(a[3])); frame_capture::after(s,"DrawIndexed",rd32(c->esp)); } c->esp+=20; }
-void ctx_capture_instanced(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->DrawInstanced(a[1],a[2],a[3],a[4]); frame_capture::after(s,"DrawInstanced",rd32(c->esp)); } c->esp+=24; }
-void ctx_capture_indexed_instanced(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->DrawIndexedInstanced(a[1],a[2],a[3],int32_t(a[4]),a[5]); frame_capture::after(s,"DrawIndexedInstanced",rd32(c->esp)); } c->esp+=28; }
-void ctx_capture_execute(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); auto* list=static_cast<ID3D11CommandList*>(to_host(a[1])); if(s&&list) { s->ExecuteCommandList(list,a[2]); frame_capture::after(s,"ExecuteCommandList",rd32(c->esp)); } c->esp+=16; }
+void RECOMP_FN ctx_capture_draw(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->Draw(a[1],a[2]); frame_capture::after(s,"Draw",rd32(c->esp)); } c->esp+=16; }
+void RECOMP_FN ctx_capture_indexed(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->DrawIndexed(a[1],a[2],int32_t(a[3])); frame_capture::after(s,"DrawIndexed",rd32(c->esp)); } c->esp+=20; }
+void RECOMP_FN ctx_capture_instanced(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->DrawInstanced(a[1],a[2],a[3],a[4]); frame_capture::after(s,"DrawInstanced",rd32(c->esp)); } c->esp+=24; }
+void RECOMP_FN ctx_capture_indexed_instanced(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); if(s) { s->DrawIndexedInstanced(a[1],a[2],a[3],int32_t(a[4]),a[5]); frame_capture::after(s,"DrawIndexedInstanced",rd32(c->esp)); } c->esp+=28; }
+void RECOMP_FN ctx_capture_execute(X86* c) { const Args a{c}; auto* s=static_cast<ID3D11DeviceContext*>(to_host(a[0])); auto* list=static_cast<ID3D11CommandList*>(to_host(a[1])); if(s&&list) { s->ExecuteCommandList(list,a[2]); frame_capture::after(s,"ExecuteCommandList",rd32(c->esp)); } c->esp+=16; }
 OVERRIDE(ID3D11DeviceContext, Draw, ctx_capture_draw)
 OVERRIDE(ID3D11DeviceContext, DrawIndexed, ctx_capture_indexed)
 OVERRIDE(ID3D11DeviceContext, DrawInstanced, ctx_capture_instanced)

@@ -34,7 +34,7 @@ bool rolls(uint32_t car) {
     return state && rd32(state + kViewMode) != kSilentMode;
 }
 
-void cars_update(X86* c) {
+void RECOMP_FN cars_update(X86* c) {
     static double due = 0.0;  // rolls; the game's one update thread
     const uint32_t cars = c->ecx, dt = rd32(c->esp + 4);
     uint32_t before[kCarCount][kWheelCount] = {};

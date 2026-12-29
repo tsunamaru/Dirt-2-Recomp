@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <map>
+#include <map>
 #include <set>
 #include <string>
 
@@ -19,6 +20,16 @@ struct LiftOptions {
     // (declared in its own file only) and the host defines f_XXXXXXXX, which may
     // call it. funcs.h and every caller stay unchanged.
     std::set<uint32_t> hooks;
+    // Hooks marked "cdecl N": the host defines uint32_t h_XXXXXXXX(N stack
+    // arguments) returning eax, and no other guest register is involved, so
+    // direct callers need not write theirs back.
+    std::map<uint32_t, int> cdecl_hooks;
+    // Functions that take most of the time in play. They go into files of their
+    // own, so they end up next to each other in memory and can be inlined into
+    // one another; elsewhere in 60 MB of code each would be a page of its own.
+    std::set<uint32_t> hot;
+    size_t hot_per_file = 5000;
+    size_t hot_callee_insns = 40;  // smaller functions they call are treated the same
 };
 
 struct LiftStats {

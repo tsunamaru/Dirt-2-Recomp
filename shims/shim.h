@@ -140,7 +140,7 @@ inline uint32_t callback(X86* c, uint32_t fn, std::initializer_list<uint32_t> ar
 
 #define SHIM_DEFINE(sym, dll, name, ord, pop)                                       \
     static uint32_t sym##_impl(X86* c, const shim::Args& a);                         \
-    extern "C" void sym(X86* c) {                                                    \
+    extern "C" void RECOMP_FN sym(X86* c) {                                                    \
         const shim::Args a{c};                                                       \
         const uint32_t ret_addr = rd32(c->esp);                                      \
         const uint32_t r = sym##_impl(c, a);                                         \

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <format>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -83,6 +84,8 @@ public:
 
     bool lift_base(LInsn& li);
     bool lift_sse(LInsn& li);
+    bool lift_sse_x86(LInsn& li);
+    bool lift_sse_portable(LInsn& li);
     bool lift_x87(LInsn& li);
 
     const PeImage& img_;
@@ -97,6 +100,8 @@ public:
     bool flags_live_out = false;
     // Debug: compare esp at every ret with esp at entry (stack-imbalance hunting).
     bool check_esp = false;
+    const std::map<uint32_t, int>* cdecl_hooks = nullptr;  // LiftOptions::cdecl_hooks
+    static std::string host_call(uint32_t a, int args, const std::string& esp, int first);
     std::vector<LBlock> blocks_;
     std::unordered_map<uint32_t, size_t> block_index_;
     std::string out_, indent_ = "    ";
@@ -114,6 +119,8 @@ private:
     void emit_terminator(LBlock& lb, size_t bi);
     void emit_exit_to(uint32_t target);  // goto, tail call or dispatch
     void emit_call(const Insn& in);
+    void sync_registers(size_t body);    // replaces the $ marks; see fn_lifter.cpp
+    std::vector<size_t> block_text_;     // where each block starts in out_
 };
 
 }  // namespace recomp

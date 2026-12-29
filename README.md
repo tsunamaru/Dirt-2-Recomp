@@ -85,7 +85,8 @@ Leave out `iphoneos` if you only want the Mac build.
 cmake --preset macos-arm64
 cmake --build build/macos-arm64 --target recomp
 ./build/macos-arm64/tools/recomp/recomp lift "<game folder>/dirt2_game.exe" --out generated \
-    --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt --include-dead
+    --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt \
+    --hot tools/recomp/config/hot.txt --include-dead
 ```
 
 This writes the game's code as C into `generated/`, which is never committed. Rerun it only when the recompiler or its config changes.

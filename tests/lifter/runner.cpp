@@ -33,7 +33,7 @@ static std::string g_runtime_error;
 extern "C" {
 uint8_t* recomp_mem = nullptr;
 
-void recomp_call(X86* c, uint32_t target) {
+void RECOMP_FN recomp_call(X86* c, uint32_t target) {
     char b[64];
     snprintf(b, sizeof b, "recomp_call(0x%08X)", target);
     g_runtime_error = b;

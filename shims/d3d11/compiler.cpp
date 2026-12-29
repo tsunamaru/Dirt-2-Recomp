@@ -24,20 +24,20 @@ namespace {
 constexpr uint32_t kE_FAIL = 0x80004005;
 
 // ID3DBlob: [0] vtable, [4] refs, [8] data, [12] size.
-void blob_qi(X86* c) {
+void RECOMP_FN blob_qi(X86* c) {
     const uint32_t obj = rd32(c->esp + 4), out = rd32(c->esp + 12);
     wr32(obj + 4, rd32(obj + 4) + 1);
     if (out) wr32(out, obj);
     c->eax = 0;
     c->esp += 16;
 }
-void blob_addref(X86* c) {
+void RECOMP_FN blob_addref(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     wr32(obj + 4, rd32(obj + 4) + 1);
     c->eax = rd32(obj + 4);
     c->esp += 8;
 }
-void blob_release(X86* c) {
+void RECOMP_FN blob_release(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
     const uint32_t n = rd32(obj + 4) - 1;
     wr32(obj + 4, n);
@@ -48,11 +48,11 @@ void blob_release(X86* c) {
     c->eax = n;
     c->esp += 8;
 }
-void blob_pointer(X86* c) {
+void RECOMP_FN blob_pointer(X86* c) {
     c->eax = rd32(rd32(c->esp + 4) + 8);
     c->esp += 8;
 }
-void blob_size(X86* c) {
+void RECOMP_FN blob_size(X86* c) {
     c->eax = rd32(rd32(c->esp + 4) + 12);
     c->esp += 8;
 }

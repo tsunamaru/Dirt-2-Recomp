@@ -392,8 +392,8 @@ void install_button_icons() {
 }
 
 // Localisation lookup, thiscall (table, const char* id) -> text or 0, ret 4.
-extern "C" void f_01161960_orig(X86* c);
-extern "C" void f_01161960(X86* c) {
+extern "C" void RECOMP_FN f_01161960_orig(X86* c);
+extern "C" void RECOMP_FN f_01161960(X86* c) {
     if (const uint32_t p = rd32(c->esp + 4)) {
         const char* id = reinterpret_cast<const char*>(rt::host_ptr(p));
         const uint32_t text = std::strcmp(id, kMetalFxTitle) == 0    ? g_metalfx_text

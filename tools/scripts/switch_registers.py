@@ -4,6 +4,9 @@ The context belongs to this guest thread. Unlike guest RAM it is private
 between calls, but acquire/release operations otherwise force Clang to
 repeatedly spill and reload it. Only accept the lifter's ordinary fixed
 register, stack, call and return forms. Leave other bodies alone.
+
+The lifter does this itself now (sync_registers in fn_lifter.cpp), so this
+changes nothing in current output; it matches the form of older lifts.
 """
 import re
 

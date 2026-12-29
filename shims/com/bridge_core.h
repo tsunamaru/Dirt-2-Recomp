@@ -438,7 +438,7 @@ void set_result(X86* c, R r) {
 // A method taking a struct whose guest layout differs, with no OVERRIDE: log
 // once and fail rather than pass a wrongly laid-out struct.
 template <size_t NArgs>
-void unsupported_call(X86* c) {
+void RECOMP_FN unsupported_call(X86* c) {
     static std::atomic<int> logged{0};
     if (logged++ < 10)
         rt::log("%s: unsupported method (layout-differing argument, needs an OVERRIDE), called from %08X", kBridge,
@@ -492,7 +492,7 @@ struct BridgeImpl<R (C::*)(A...) noexcept(N), M> {
     static constexpr bool any_unsafe(std::index_sequence<I...>) {
         return (arg_t<I>::unsafe || ...);
     }
-    static void call(X86* c) { run(c, std::index_sequence_for<A...>{}); }
+    static void RECOMP_FN call(X86* c) { run(c, std::index_sequence_for<A...>{}); }
     static constexpr recomp_fn fn() {
         if constexpr (any_unsafe(std::index_sequence_for<A...>{}) || WideParam<M>::value)
             return &unsupported_call<sizeof...(A)>;
@@ -562,7 +562,7 @@ struct SlotName {
 };
 
 template <SlotName Name, recomp_fn F>
-void counted(X86* c) {
+void RECOMP_FN counted(X86* c) {
     if (count_calls()) {
         static CallCounter* const k = register_counter(Name.s);
         k->n.fetch_add(1, std::memory_order_relaxed);
@@ -582,13 +582,13 @@ void counted(X86* c) {
 // ---- IUnknown ----
 
 template <typename I>
-void AddRefB(X86* c) {
+void RECOMP_FN AddRefB(X86* c) {
     IUnknown* self = to_host(rd32(c->esp + 4));
     c->eax = self ? self->AddRef() : 0;
     c->esp += 8;
 }
 template <typename I>
-void ReleaseB(X86* c) {
+void RECOMP_FN ReleaseB(X86* c) {
     const uint32_t g = rd32(c->esp + 4);
     IUnknown* self = to_host(g);
     const ULONG r = self ? self->Release() : 0;
@@ -600,7 +600,7 @@ void ReleaseB(X86* c) {
     c->esp += 8;
 }
 template <typename I>
-void QI(X86* c) {
+void RECOMP_FN QI(X86* c) {
     IUnknown* self = to_host(rd32(c->esp + 4));
     const GUID& iid = *reinterpret_cast<const GUID*>(rt::host_ptr(rd32(c->esp + 8)));
     const uint32_t out = rd32(c->esp + 12);

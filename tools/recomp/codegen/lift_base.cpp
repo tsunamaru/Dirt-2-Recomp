@@ -15,6 +15,13 @@ int string_size(ZydisMnemonic m) {
     }
 }
 
+// add/sub esp, imm whose flags nobody reads.
+bool adjusts_esp(const LInsn& li) {
+    const Insn& in = li.in;
+    return !(li.live_out & li.writes) && li.fuse_src == FuseKind::None && in.op(0).type == ZYDIS_OPERAND_TYPE_REGISTER &&
+           in.op(0).reg.value == ZYDIS_REGISTER_ESP && in.op(1).type == ZYDIS_OPERAND_TYPE_IMMEDIATE;
+}
+
 }  // namespace
 
 bool FnLifter::lift_base(LInsn& li) {
@@ -30,9 +37,11 @@ bool FnLifter::lift_base(LInsn& li) {
     const uint64_t signbit = 1ull << (b - 1);
 
     switch (m) {
-        case ZYDIS_MNEMONIC_NOP: case ZYDIS_MNEMONIC_PAUSE: case ZYDIS_MNEMONIC_PREFETCHT0:
-        case ZYDIS_MNEMONIC_PREFETCHT1: case ZYDIS_MNEMONIC_PREFETCHT2: case ZYDIS_MNEMONIC_PREFETCHNTA:
-        case ZYDIS_MNEMONIC_LFENCE: case ZYDIS_MNEMONIC_SFENCE:
+        case ZYDIS_MNEMONIC_NOP: case ZYDIS_MNEMONIC_PAUSE: case ZYDIS_MNEMONIC_LFENCE: case ZYDIS_MNEMONIC_SFENCE:
+            return true;
+        case ZYDIS_MNEMONIC_PREFETCHT0: case ZYDIS_MNEMONIC_PREFETCHT1: case ZYDIS_MNEMONIC_PREFETCHT2:
+        case ZYDIS_MNEMONIC_PREFETCHNTA:
+            line("RECOMP_PREFETCH({});", ea(*o0));  //-V522 always has its operand
             return true;
         case ZYDIS_MNEMONIC_MFENCE:
             line("__atomic_thread_fence(__ATOMIC_SEQ_CST);");
@@ -59,43 +68,43 @@ bool FnLifter::lift_base(LInsn& li) {
 
         case ZYDIS_MNEMONIC_PUSH:
             if (o0->type == ZYDIS_OPERAND_TYPE_REGISTER && ZydisRegisterGetClass(o0->reg.value) == ZYDIS_REGCLASS_SEGMENT) {
-                line("push32(c, 0x2Bu);");
+                line("PUSH32(0x2Bu);");
                 return true;
             }
             if (b == 16) {
-                line("const uint16_t v = {}; c->esp -= 2; wr16(c->esp, v);", rd(*o0));
+                line("const uint16_t v = {}; esp -= 2; wr16(esp, v);", rd(*o0));
                 return true;
             }
-            line("const uint32_t v = {}; push32(c, v);", rd(*o0));
+            line("const uint32_t v = {}; PUSH32(v);", rd(*o0));
             return true;
         case ZYDIS_MNEMONIC_POP:
             if (o0->type == ZYDIS_OPERAND_TYPE_REGISTER && ZydisRegisterGetClass(o0->reg.value) == ZYDIS_REGCLASS_SEGMENT) {
-                line("c->esp += 4;");
+                line("esp += 4;");
                 return true;
             }
-            line("const uint32_t v = pop32(c);");
+            line("const uint32_t v = POP32();");
             mem_cached_[0] = false;  // [esp+x] destinations see the incremented esp
             raw(wr(*o0, "v"));
             return true;
         case ZYDIS_MNEMONIC_PUSHAD:
-            line("const uint32_t s = c->esp;");
-            line("push32(c, c->eax); push32(c, c->ecx); push32(c, c->edx); push32(c, c->ebx);");
-            line("push32(c, s); push32(c, c->ebp); push32(c, c->esi); push32(c, c->edi);");
+            line("const uint32_t s = esp;");
+            line("PUSH32(eax); PUSH32(ecx); PUSH32(edx); PUSH32(ebx);");
+            line("PUSH32(s); PUSH32(ebp); PUSH32(esi); PUSH32(edi);");
             return true;
         case ZYDIS_MNEMONIC_POPAD:
-            line("c->edi = pop32(c); c->esi = pop32(c); c->ebp = pop32(c); c->esp += 4;");
-            line("c->ebx = pop32(c); c->edx = pop32(c); c->ecx = pop32(c); c->eax = pop32(c);");
+            line("edi = POP32(); esi = POP32(); ebp = POP32(); esp += 4;");
+            line("ebx = POP32(); edx = POP32(); ecx = POP32(); eax = POP32();");
             return true;
         case ZYDIS_MNEMONIC_PUSHFD:
-            line("push32(c, recomp_pack_flags(cf, pf, af, zf, sf, of, c->df) | 0x200u);");
+            line("PUSH32(recomp_pack_flags(cf, pf, af, zf, sf, of, c->df) | 0x200u);");
             return true;
         case ZYDIS_MNEMONIC_POPFD:
-            line("const uint32_t v = pop32(c);");
+            line("const uint32_t v = POP32();");
             line("cf = v & 1; pf = (v >> 2) & 1; af = (v >> 4) & 1; zf = (v >> 6) & 1; sf = (v >> 7) & 1;");
             line("of = (v >> 11) & 1; c->df = (v >> 10) & 1;");
             return true;
         case ZYDIS_MNEMONIC_LEAVE:
-            line("c->esp = c->ebp; c->ebp = pop32(c);");
+            line("esp = ebp; ebp = POP32();");
             return true;
         case ZYDIS_MNEMONIC_XCHG:
             if (o0->type == ZYDIS_OPERAND_TYPE_MEMORY || o1->type == ZYDIS_OPERAND_TYPE_MEMORY) {
@@ -115,12 +124,21 @@ bool FnLifter::lift_base(LInsn& li) {
             return true;
 
         case ZYDIS_MNEMONIC_ADD: case ZYDIS_MNEMONIC_ADC:
+            // Plain stack adjustments keep the wide stack pointer (recomp_sp) intact.
+            if (m == ZYDIS_MNEMONIC_ADD && adjusts_esp(li)) {
+                line("esp += {};", int32_t(o1->imm.value.u));
+                return true;
+            }
             line("const {0} a = {1}, b = {2};", T, rd(*o0), rd(*o1));
             line("const {} r = ({})(a + b{});", T, T, m == ZYDIS_MNEMONIC_ADC ? " + cf" : "");
             raw(wr(*o0, "r"));
             flags_add("a", "b", "r", b, need, m == ZYDIS_MNEMONIC_ADC ? "cf" : "");
             return true;
         case ZYDIS_MNEMONIC_SUB: case ZYDIS_MNEMONIC_SBB: case ZYDIS_MNEMONIC_CMP:
+            if (m == ZYDIS_MNEMONIC_SUB && adjusts_esp(li)) {
+                line("esp -= {};", int32_t(o1->imm.value.u));
+                return true;
+            }
             line("const {0} a = {1}, b = {2};", T, rd(*o0), rd(*o1));
             line("const {} r = ({})(a - b{});", T, T, m == ZYDIS_MNEMONIC_SBB ? " - cf" : "");
             if (m != ZYDIS_MNEMONIC_CMP) raw(wr(*o0, "r"));
@@ -169,7 +187,7 @@ bool FnLifter::lift_base(LInsn& li) {
                 cnt = std::to_string(k);
                 line("const uint32_t n = {};", cnt);
             } else {
-                line("const uint32_t n = c->ecx & 31;");
+                line("const uint32_t n = ecx & 31;");
             }
             line("if (n) {{");
             line("    const {0} a = {1};", T, rd(*o0));
@@ -226,7 +244,7 @@ bool FnLifter::lift_base(LInsn& li) {
         case ZYDIS_MNEMONIC_SHLD: case ZYDIS_MNEMONIC_SHRD: {
             const ZydisDecodedOperand& o2 = in.op(2);
             if (o2.type == ZYDIS_OPERAND_TYPE_IMMEDIATE) line("const uint32_t n = {}u;", uint32_t(o2.imm.value.u) & 31);
-            else line("const uint32_t n = c->ecx & 31;");
+            else line("const uint32_t n = ecx & 31;");
             line("if (n) {{");
             line("    const uint32_t a = {}, s = {};", rd(*o0), rd(*o1));
             if (b == 16) {
@@ -259,16 +277,16 @@ bool FnLifter::lift_base(LInsn& li) {
         case ZYDIS_MNEMONIC_IMUL:
             if (n == 1) {
                 if (b == 32) {
-                    line("const int64_t p = (int64_t)(int32_t)c->eax * (int32_t){};", rd(*o0));
-                    line("c->eax = (uint32_t)p; c->edx = (uint32_t)((uint64_t)p >> 32);");
+                    line("const int64_t p = (int64_t)(int32_t)eax * (int32_t){};", rd(*o0));
+                    line("eax = (uint32_t)p; edx = (uint32_t)((uint64_t)p >> 32);");
                     if (need & (F_CF | F_OF)) line("cf = of = p != (int64_t)(int32_t)p;");
                 } else if (b == 16) {
-                    line("const int32_t p = (int32_t)(int16_t)c->eax * (int16_t){};", rd(*o0));
-                    line("SET_LO16(c->eax, p); SET_LO16(c->edx, (uint32_t)p >> 16);");
+                    line("const int32_t p = (int32_t)(int16_t)eax * (int16_t){};", rd(*o0));
+                    line("SET_LO16(eax, p); SET_LO16(edx, (uint32_t)p >> 16);");
                     if (need & (F_CF | F_OF)) line("cf = of = p != (int32_t)(int16_t)p;");
                 } else {
-                    line("const int32_t p = (int32_t)(int8_t)c->eax * (int8_t){};", rd(*o0));
-                    line("SET_LO16(c->eax, p);");
+                    line("const int32_t p = (int32_t)(int8_t)eax * (int8_t){};", rd(*o0));
+                    line("SET_LO16(eax, p);");
                     if (need & (F_CF | F_OF)) line("cf = of = p != (int32_t)(int8_t)p;");
                 }
             } else {
@@ -285,16 +303,16 @@ bool FnLifter::lift_base(LInsn& li) {
             return true;
         case ZYDIS_MNEMONIC_MUL:
             if (b == 32) {
-                line("const uint64_t p = (uint64_t)c->eax * {};", rd(*o0));
-                line("c->eax = (uint32_t)p; c->edx = (uint32_t)(p >> 32);");
-                if (need & (F_CF | F_OF)) line("cf = of = c->edx != 0;");
+                line("const uint64_t p = (uint64_t)eax * {};", rd(*o0));
+                line("eax = (uint32_t)p; edx = (uint32_t)(p >> 32);");
+                if (need & (F_CF | F_OF)) line("cf = of = edx != 0;");
             } else if (b == 16) {
-                line("const uint32_t p = (uint32_t)(uint16_t)c->eax * {};", rd(*o0));
-                line("SET_LO16(c->eax, p); SET_LO16(c->edx, p >> 16);");
+                line("const uint32_t p = (uint32_t)(uint16_t)eax * {};", rd(*o0));
+                line("SET_LO16(eax, p); SET_LO16(edx, p >> 16);");
                 if (need & (F_CF | F_OF)) line("cf = of = (p >> 16) != 0;");
             } else {
-                line("const uint32_t p = (uint32_t)(uint8_t)c->eax * {};", rd(*o0));
-                line("SET_LO16(c->eax, p);");
+                line("const uint32_t p = (uint32_t)(uint8_t)eax * {};", rd(*o0));
+                line("SET_LO16(eax, p);");
                 if (need & (F_CF | F_OF)) line("cf = of = (p >> 8) != 0;");
             }
             if (need & F_ZF) line("zf = 0;");
@@ -304,36 +322,36 @@ bool FnLifter::lift_base(LInsn& li) {
         case ZYDIS_MNEMONIC_DIV: case ZYDIS_MNEMONIC_IDIV: {
             const bool s = m == ZYDIS_MNEMONIC_IDIV;
             line("const {} d = ({}){};", s ? S : T, s ? S : T, rd(*o0));
-            line("if (d == 0) {{ recomp_div_error(c, {}); return; }}", hex(in.addr));
+            line("if (d == 0) {{ $EXIT recomp_div_error(c, {}); return; }}", hex(in.addr));
             if (b == 32) {
                 if (s) {
-                    line("const int64_t x = (int64_t)(((uint64_t)c->edx << 32) | c->eax);");
-                    line("c->eax = (uint32_t)(int32_t)(x / d); c->edx = (uint32_t)(int32_t)(x % d);");
+                    line("const int64_t x = (int64_t)(((uint64_t)edx << 32) | eax);");
+                    line("eax = (uint32_t)(int32_t)(x / d); edx = (uint32_t)(int32_t)(x % d);");
                 } else {
-                    line("const uint64_t x = ((uint64_t)c->edx << 32) | c->eax;");
-                    line("c->eax = (uint32_t)(x / d); c->edx = (uint32_t)(x % d);");
+                    line("const uint64_t x = ((uint64_t)edx << 32) | eax;");
+                    line("eax = (uint32_t)(x / d); edx = (uint32_t)(x % d);");
                 }
             } else if (b == 16) {
-                line("const {} x = ({})(((uint32_t)(uint16_t)c->edx << 16) | (uint16_t)c->eax);", s ? "int32_t" : "uint32_t",
+                line("const {} x = ({})(((uint32_t)(uint16_t)edx << 16) | (uint16_t)eax);", s ? "int32_t" : "uint32_t",
                      s ? "int32_t" : "uint32_t");
-                line("SET_LO16(c->eax, x / d); SET_LO16(c->edx, x % d);");
+                line("SET_LO16(eax, x / d); SET_LO16(edx, x % d);");
             } else {
-                line("const {} x = ({})(uint16_t)c->eax;", s ? "int32_t" : "uint32_t", s ? "int16_t" : "uint32_t");
-                line("SET_LO8(c->eax, x / d); SET_HI8(c->eax, x % d);");
+                line("const {} x = ({})(uint16_t)eax;", s ? "int32_t" : "uint32_t", s ? "int16_t" : "uint32_t");
+                line("SET_LO8(eax, x / d); SET_HI8(eax, x % d);");
             }
             return true;
         }
         case ZYDIS_MNEMONIC_CDQ:
-            line("c->edx = (uint32_t)((int32_t)c->eax >> 31);");
+            line("edx = (uint32_t)((int32_t)eax >> 31);");
             return true;
         case ZYDIS_MNEMONIC_CWDE:
-            line("c->eax = (uint32_t)(int32_t)(int16_t)c->eax;");
+            line("eax = (uint32_t)(int32_t)(int16_t)eax;");
             return true;
         case ZYDIS_MNEMONIC_CBW:
-            line("SET_LO16(c->eax, (int16_t)(int8_t)c->eax);");
+            line("SET_LO16(eax, (int16_t)(int8_t)eax);");
             return true;
         case ZYDIS_MNEMONIC_CWD:
-            line("SET_LO16(c->edx, (uint16_t)((int16_t)c->eax >> 15));");
+            line("SET_LO16(edx, (uint16_t)((int16_t)eax >> 15));");
             return true;
 
         case ZYDIS_MNEMONIC_SETO: case ZYDIS_MNEMONIC_SETNO: case ZYDIS_MNEMONIC_SETB: case ZYDIS_MNEMONIC_SETNB:
@@ -383,10 +401,10 @@ bool FnLifter::lift_base(LInsn& li) {
             return true;
 
         case ZYDIS_MNEMONIC_LAHF:
-            line("SET_HI8(c->eax, (sf << 7) | (zf << 6) | (af << 4) | (pf << 2) | 2 | cf);");
+            line("SET_HI8(eax, (sf << 7) | (zf << 6) | (af << 4) | (pf << 2) | 2 | cf);");
             return true;
         case ZYDIS_MNEMONIC_SAHF:
-            line("const uint32_t h = (c->eax >> 8) & 0xFF;");
+            line("const uint32_t h = (eax >> 8) & 0xFF;");
             line("cf = h & 1; pf = (h >> 2) & 1; af = (h >> 4) & 1; zf = (h >> 6) & 1; sf = (h >> 7) & 1;");
             return true;
         case ZYDIS_MNEMONIC_CLD: line("c->df = 0;"); return true;
@@ -395,15 +413,15 @@ bool FnLifter::lift_base(LInsn& li) {
         case ZYDIS_MNEMONIC_STC: line("cf = 1;"); return true;
         case ZYDIS_MNEMONIC_CMC: line("cf = !cf;"); return true;
 
-        case ZYDIS_MNEMONIC_CPUID: line("recomp_cpuid(c);"); return true;
+        case ZYDIS_MNEMONIC_CPUID: line("$SAVE recomp_cpuid(c); $LOAD"); return true;
         case ZYDIS_MNEMONIC_RDTSC:
-            line("const uint64_t t = recomp_rdtsc(); c->eax = (uint32_t)t; c->edx = (uint32_t)(t >> 32);");
+            line("const uint64_t t = recomp_rdtsc(); eax = (uint32_t)t; edx = (uint32_t)(t >> 32);");
             return true;
         case ZYDIS_MNEMONIC_XLAT:
-            line("SET_LO8(c->eax, rd8(c->ebx + (uint8_t)c->eax));");
+            line("SET_LO8(eax, rd8(ebx + (uint8_t)eax));");
             return true;
         case ZYDIS_MNEMONIC_INT: case ZYDIS_MNEMONIC_INTO: case ZYDIS_MNEMONIC_INT1:
-            line("recomp_trap(c, {}, \"int\");", hex(in.addr));
+            line("$SAVE recomp_trap(c, {}, \"int\"); $LOAD", hex(in.addr));
             return true;
 
         default: break;
@@ -417,20 +435,26 @@ bool FnLifter::lift_base(LInsn& li) {
         const int cmp_rep = (attrs & ZYDIS_ATTRIB_HAS_REPE) ? 1 : (attrs & ZYDIS_ATTRIB_HAS_REPNE) ? 2 : 0;
         switch (m) {
             case ZYDIS_MNEMONIC_MOVSB: case ZYDIS_MNEMONIC_MOVSW: case ZYDIS_MNEMONIC_MOVSD:
-                line("recomp_movs(c, {}, {});", sz, rep ? 1 : 0);
+                line("c->esi = esi; c->edi = edi; c->ecx = ecx; recomp_movs(c, {}, {});", sz, rep ? 1 : 0);
+                line("esi = c->esi; edi = c->edi; ecx = c->ecx;");
                 return true;
             case ZYDIS_MNEMONIC_STOSB: case ZYDIS_MNEMONIC_STOSW: case ZYDIS_MNEMONIC_STOSD:
-                line("recomp_stos(c, {}, {});", sz, rep ? 1 : 0);
+                line("c->eax = eax; c->edi = edi; c->ecx = ecx; recomp_stos(c, {}, {});", sz, rep ? 1 : 0);
+                line("edi = c->edi; ecx = c->ecx;");
                 return true;
             case ZYDIS_MNEMONIC_LODSB: case ZYDIS_MNEMONIC_LODSW: case ZYDIS_MNEMONIC_LODSD:
-                line("recomp_lods(c, {}, {});", sz, rep ? 1 : 0);
+                line("c->eax = eax; c->esi = esi; c->ecx = ecx; recomp_lods(c, {}, {});", sz, rep ? 1 : 0);
+                line("eax = c->eax; esi = c->esi; ecx = c->ecx;");
                 return true;
             case ZYDIS_MNEMONIC_CMPSB: case ZYDIS_MNEMONIC_CMPSW: case ZYDIS_MNEMONIC_CMPSD:
             case ZYDIS_MNEMONIC_SCASB: case ZYDIS_MNEMONIC_SCASW: case ZYDIS_MNEMONIC_SCASD: {
                 const bool cmps = m == ZYDIS_MNEMONIC_CMPSB || m == ZYDIS_MNEMONIC_CMPSW || m == ZYDIS_MNEMONIC_CMPSD;
                 const std::string t = ty(sz * 8);
                 line("uint32_t xa = 0, xb = 0;");
-                line("if (recomp_{}(c, {}, {}, &xa, &xb)) {{", cmps ? "cmps" : "scas", sz, cmp_rep);
+                line("c->eax = eax; c->esi = esi; c->edi = edi; c->ecx = ecx;");
+                line("const int any = recomp_{}(c, {}, {}, &xa, &xb);", cmps ? "cmps" : "scas", sz, cmp_rep);
+                line("esi = c->esi; edi = c->edi; ecx = c->ecx;");
+                line("if (any) {{");
                 line("    const {0} a = ({0})xa, b = ({0})xb, r = ({0})(a - b);", t);
                 indent_ += "    ";
                 flags_sub("a", "b", "r", sz * 8, need);

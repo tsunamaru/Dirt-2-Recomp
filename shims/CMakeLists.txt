@@ -14,6 +14,7 @@ add_library(dirt2_shims OBJECT
   misc/replay_ring.cpp
   misc/driver_handbrake.cpp
   misc/gravel_hits.cpp
+  misc/crt_memory.cpp
   xlive/xlive.cpp
   ws2_32/ws2_32.cpp
   d3d9/bridge.cpp

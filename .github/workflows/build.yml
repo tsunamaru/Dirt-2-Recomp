@@ -76,7 +76,8 @@ jobs:
           cp "$(dirname "$EXE")/dirt2.ico" build/ci-game/
           cp build/ci-host-tools/tools/recomp/recomp build/ci-tools/
           build/ci-tools/recomp lift "$EXE" --out generated \
-            --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt --include-dead
+            --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt \
+            --hot tools/recomp/config/hot.txt --include-dead
           # Tar preserves executability and avoids artifact hidden-file filtering.
           tar -czf "$RUNNER_TEMP/shared-game.tar.gz" generated build/ci-game build/ci-tools
       - uses: actions/upload-artifact@v4

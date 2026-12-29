@@ -59,9 +59,35 @@ typedef struct X86 {
     void* host;        /* runtime thread data */
 } X86;
 
-typedef void (*recomp_fn)(X86*);
+/* Calling convention of lifted functions, import shims and thunks. A lifted
+ * function writes every register back to the context before it calls another, so
+ * there is nothing for the callee to preserve: with Win64's convention each one
+ * would save ten XMM and eight general registers for nobody. */
+#if defined(_WIN32) && defined(__x86_64__)
+#define RECOMP_FN __attribute__((preserve_none))
+#else
+#define RECOMP_FN
+#endif
+typedef void (RECOMP_FN* recomp_fn)(X86*);
 
+/* Guest addresses in lifted code. A 64-bit x86 host adds a register's small
+ * offset in the addressing mode, without wrapping at 4 GB: that differs only for
+ * addresses that are invalid in the guest, and on Windows mem_init keeps both
+ * sides of the window inaccessible. The stack pointer local is wide for the same
+ * reason. */
+#if defined(RECOMP_GENERATED) && defined(__x86_64__) && !defined(RECOMP_PORTABLE)
+#define RECOMP_X86_HOST 1  /* RECOMP_PORTABLE: tests build the other hosts' version */
+/* Set once, before any guest code runs: lifted code may keep it in a register. */
+extern uint8_t* const recomp_mem __attribute__((visibility("hidden")));
+typedef uint64_t recomp_ea;
+typedef uint64_t recomp_sp;
+#define RECOMP_EA(base, disp) ((uint64_t)(base) + (int64_t)(disp))
+#else
 extern uint8_t* recomp_mem;
+typedef uint32_t recomp_ea;
+typedef uint32_t recomp_sp;
+#define RECOMP_EA(base, disp) ((uint32_t)(base) + (uint32_t)(disp))
+#endif
 
 #if defined(RECOMP_STABLE_WINDOW) && defined(__SWITCH2__) && defined(__aarch64__)
 /* Only for generated code. mem_init publishes the base before any guest
@@ -81,7 +107,7 @@ static inline __attribute__((always_inline)) uint8_t* recomp_window_base(void) {
  * Dynamic/unaligned guest offsets still use the checked TSO helpers. */
 #define RECOMP_MEM(a) ((uint8_t*)__builtin_assume_aligned(recomp_mem, 16) + (uint32_t)(a))
 #else
-#define RECOMP_MEM(a) (recomp_mem + (uint32_t)(a))
+#define RECOMP_MEM(a) (recomp_mem + (recomp_ea)(a))
 #endif
 
 /* Debug write-watch (DIRT2_WATCH build option): every guest store that
@@ -106,7 +132,35 @@ void recomp_watch_hit(uint32_t a, uint64_t v, uint32_t size);
 #define RECOMP_MEM_INLINE static inline
 #endif
 
-#if defined(RECOMP_TSO)
+#if defined(RECOMP_TSO) && defined(RECOMP_X86_HOST)
+/* The host orders loads and stores like the guest did, so only the compiler
+ * must keep them in program order: that is what volatile does. Unlike acquire
+ * and release it leaves the register block alone, which no other thread sees. */
+typedef uint16_t recomp_u16 __attribute__((aligned(1), may_alias));
+typedef uint32_t recomp_u32 __attribute__((aligned(1), may_alias));
+typedef uint64_t recomp_u64 __attribute__((aligned(1), may_alias));
+typedef long long recomp_v128 __attribute__((vector_size(16), aligned(1), may_alias));
+RECOMP_MEM_INLINE uint8_t rd8(recomp_ea a) { return *(const volatile uint8_t*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE uint16_t rd16(recomp_ea a) { return *(const volatile recomp_u16*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE uint32_t rd32(recomp_ea a) { return *(const volatile recomp_u32*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE uint64_t rd64(recomp_ea a) { return *(const volatile recomp_u64*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE void wr8(recomp_ea a, uint8_t v) { RECOMP_WATCH_STORE(a, v, 1); *(volatile uint8_t*)RECOMP_MEM(a) = v; }
+RECOMP_MEM_INLINE void wr16(recomp_ea a, uint16_t v) { RECOMP_WATCH_STORE(a, v, 2); *(volatile recomp_u16*)RECOMP_MEM(a) = v; }
+RECOMP_MEM_INLINE void wr32(recomp_ea a, uint32_t v) { RECOMP_WATCH_STORE(a, v, 4); *(volatile recomp_u32*)RECOMP_MEM(a) = v; }
+RECOMP_MEM_INLINE void wr64(recomp_ea a, uint64_t v) { RECOMP_WATCH_STORE(a, v, 8); *(volatile recomp_u64*)RECOMP_MEM(a) = v; }
+RECOMP_MEM_INLINE XMM rd128(recomp_ea a) {
+    const recomp_v128 t = *(const volatile recomp_v128*)RECOMP_MEM(a);
+    XMM v;
+    memcpy(&v, &t, 16);
+    return v;
+}
+RECOMP_MEM_INLINE void wr128(recomp_ea a, XMM v) {
+    RECOMP_WATCH_STORE(a, v.q[0], 16);
+    recomp_v128 t;
+    memcpy(&t, &v, 16);
+    *(volatile recomp_v128*)RECOMP_MEM(a) = t;
+}
+#elif defined(RECOMP_TSO)
 /* x86 TSO on a weakly ordered host: every guest load is an acquire and every
  * store a release (ldar/stlr on ARM64), so cross-thread publication patterns
  * written for x86 stay correct. Unaligned accesses (rare) use plain copies
@@ -163,16 +217,44 @@ RECOMP_MEM_INLINE void wr32(uint32_t a, uint32_t v) { RECOMP_WATCH_STORE(a, v, 4
 RECOMP_MEM_INLINE void wr64(uint32_t a, uint64_t v) { RECOMP_WATCH_STORE(a, v, 8); memcpy(RECOMP_MEM(a), &v, 8); }
 RECOMP_MEM_INLINE void wr128(uint32_t a, XMM v) { RECOMP_WATCH_STORE(a, v.q[0], 16); memcpy(RECOMP_MEM(a), &v, 16); }
 #endif
-RECOMP_MEM_INLINE float rdf32(uint32_t a) { const uint32_t u = rd32(a); float v; memcpy(&v, &u, 4); return v; }
-RECOMP_MEM_INLINE double rdf64(uint32_t a) { const uint64_t u = rd64(a); double v; memcpy(&v, &u, 8); return v; }
-RECOMP_MEM_INLINE void wrf32(uint32_t a, float v) { uint32_t u; memcpy(&u, &v, 4); wr32(a, u); }
-RECOMP_MEM_INLINE void wrf64(uint32_t a, double v) { uint64_t u; memcpy(&u, &v, 8); wr64(a, u); }
+#if defined(RECOMP_X86_HOST)
+/* Floats and SSE registers go straight between memory and host SSE registers. */
+#define RECOMP_SSE 1
+#include <emmintrin.h>
+typedef float recomp_f32 __attribute__((aligned(1), may_alias));
+typedef double recomp_f64 __attribute__((aligned(1), may_alias));
+typedef __m128 recomp_xmm;
+#define XMM_GET(field) _mm_loadu_ps((field).f)
+#define XMM_SET(field, v) _mm_storeu_ps((field).f, (v))
+RECOMP_MEM_INLINE float rdf32(recomp_ea a) { return *(const volatile recomp_f32*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE double rdf64(recomp_ea a) { return *(const volatile recomp_f64*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE void wrf32(recomp_ea a, float v) { RECOMP_WATCH_STORE(a, 0, 4); *(volatile recomp_f32*)RECOMP_MEM(a) = v; }
+RECOMP_MEM_INLINE void wrf64(recomp_ea a, double v) { RECOMP_WATCH_STORE(a, 0, 8); *(volatile recomp_f64*)RECOMP_MEM(a) = v; }
+/* Memory operands of SSE instructions: whole registers, low float, low double. */
+RECOMP_MEM_INLINE __m128 rdps(recomp_ea a) { return (__m128) * (const volatile __m128_u*)RECOMP_MEM(a); }
+RECOMP_MEM_INLINE void wrps(recomp_ea a, __m128 v) { RECOMP_WATCH_STORE(a, 0, 16); *(volatile __m128_u*)RECOMP_MEM(a) = v; }
+RECOMP_MEM_INLINE __m128 rdss(recomp_ea a) { return _mm_set_ss(rdf32(a)); }
+RECOMP_MEM_INLINE __m128 rdsd(recomp_ea a) { return (__m128)_mm_set_sd(rdf64(a)); }
+RECOMP_MEM_INLINE void wrss(recomp_ea a, __m128 v) { wrf32(a, _mm_cvtss_f32(v)); }
+RECOMP_MEM_INLINE void wrsd(recomp_ea a, __m128 v) { wrf64(a, _mm_cvtsd_f64((__m128d)v)); }
+#else
+#define RECOMP_SSE 0
+typedef XMM recomp_xmm;
+#define XMM_GET(field) (field)
+#define XMM_SET(field, v) ((field) = (v))
+RECOMP_MEM_INLINE float rdf32(recomp_ea a) { const uint32_t u = rd32(a); float v; memcpy(&v, &u, 4); return v; }
+RECOMP_MEM_INLINE double rdf64(recomp_ea a) { const uint64_t u = rd64(a); double v; memcpy(&v, &u, 8); return v; }
+RECOMP_MEM_INLINE void wrf32(recomp_ea a, float v) { uint32_t u; memcpy(&u, &v, 4); wr32(a, u); }
+RECOMP_MEM_INLINE void wrf64(recomp_ea a, double v) { uint64_t u; memcpy(&u, &v, 8); wr64(a, u); }
+#endif
 
 #undef RECOMP_MEM_INLINE
 
+#define RECOMP_PREFETCH(a) __builtin_prefetch(RECOMP_MEM(a))
+
 /* xchg with a memory operand is implicitly locked on x86. */
 #define RECOMP_XCHG(T, name)                                                          \
-    static inline T name(uint32_t a, T v) {                                           \
+    static inline T name(recomp_ea a, T v) {                                          \
         T* p = (T*)RECOMP_MEM(a);                                                     \
         RECOMP_WATCH_STORE(a, v, sizeof(T));                                          \
         if (__builtin_expect(((uintptr_t)p & (sizeof(T) - 1)) == 0, 1))               \
@@ -195,9 +277,25 @@ static inline uint8_t recomp_parity(uint32_t r) { return (uint8_t)!__builtin_par
 
 static inline void push32(X86* c, uint32_t v) { c->esp -= 4; wr32(c->esp, v); }
 static inline uint32_t pop32(X86* c) { uint32_t v = rd32(c->esp); c->esp += 4; return v; }
+/* The same on the register locals of a lifted function. */
+#define PUSH32(v) do { const uint32_t v_ = (v); esp -= 4; wr32(esp, v_); } while (0)
+#define POP32() ({ const uint32_t v_ = rd32(esp); esp += 4; v_; })
 
 /* Runtime services used by generated code. */
-void recomp_call(X86* c, uint32_t target);  /* indirect call/jump through the dispatch table */
+void RECOMP_FN recomp_call(X86* c, uint32_t target);  /* indirect call/jump through the dispatch table */
+#if defined(RECOMP_HOT) && defined(RECOMP_X86_HOST) && defined(_WIN32)
+/* Hot functions look up targets in the image themselves (one table entry per 16
+ * bytes; holes hold recomp_call), so each call site is predicted on its own.
+ * Rotating puts the low bits of an unaligned target out of range. */
+#define RECOMP_IMAGE_SLOTS 0x100000u
+extern void (RECOMP_FN* recomp_image_targets[RECOMP_IMAGE_SLOTS])(X86*, uint32_t);
+static inline __attribute__((always_inline)) void recomp_call_hot(X86* c, uint32_t target) {
+    const uint32_t slot = __builtin_rotateright32(target - 0x400000u, 4);
+    if (__builtin_expect(slot < RECOMP_IMAGE_SLOTS, 1)) recomp_image_targets[slot](c, target);
+    else recomp_call(c, target);
+}
+#define recomp_call(c, target) recomp_call_hot(c, target)
+#endif
 void recomp_unimpl(X86* c, uint32_t addr, const char* what);
 void recomp_trap(X86* c, uint32_t addr, const char* what);
 void recomp_cpuid(X86* c);
