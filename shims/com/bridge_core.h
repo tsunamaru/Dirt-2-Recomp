@@ -42,6 +42,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <thread>
 #include <mutex>
@@ -81,11 +82,54 @@ struct Entry {
     const VTableDesc* desc;
 };
 
-std::recursive_mutex g_mu;
+rt::RecursiveMutex g_mu;
 std::atomic<uint64_t> g_proxy_generation{1};
 std::unordered_map<uint32_t, Entry> g_by_guest;
 std::unordered_map<IUnknown*, uint32_t> g_by_host;
 std::unordered_map<const VTableDesc*, uint32_t> g_vtables;
+
+#if !defined(__SWITCH__)
+// Proxies come from one guest block, 16 bytes each, and are never freed. Behind
+// the vtable and the magic each holds its host object, so finding it takes no
+// lock and no lookup: the game passes tens of thousands of proxies per frame.
+// Only addresses inside the block are trusted. Switch builds use the per-thread
+// ProxyLookupCache below instead.
+class ProxyBlock {
+    static constexpr uint32_t kBytes = 16u << 20, kStep = 0x10000;
+    // Written under g_mu. Lookups need no order: a thread has a proxy only after
+    // the block that holds it.
+    std::atomic<uint32_t> base{0}, committed{0};
+    uint32_t used = 0;
+
+    static uint64_t* host_of(uint32_t proxy) { return reinterpret_cast<uint64_t*>(rt::host_ptr(proxy + 8)); }
+    bool contains(uint32_t guest) const {
+        return guest - base.load(std::memory_order_relaxed) < committed.load(std::memory_order_relaxed) && !(guest & 15);
+    }
+
+public:
+    // A new proxy for host, still without its vtable, or 0 when the block is
+    // full. Call with g_mu held.
+    uint32_t add(IUnknown* host) {
+        if (!base) base = rt::vm_alloc(0, kBytes, false);
+        if (!base || used == kBytes) return 0;
+        if (used == committed) {
+            if (!rt::vm_alloc(base + used, kStep, true)) return 0;
+            committed += kStep;
+        }
+        const uint32_t proxy = base + used;
+        used += 16;
+        __atomic_store_n(host_of(proxy), reinterpret_cast<uintptr_t>(host), __ATOMIC_RELEASE);
+        return proxy;
+    }
+    void remove(uint32_t proxy) {
+        if (contains(proxy)) __atomic_store_n(host_of(proxy), 0, __ATOMIC_RELEASE);
+    }
+    IUnknown* find(uint32_t guest) const {
+        if (!contains(guest)) return nullptr;
+        return reinterpret_cast<IUnknown*>(uintptr_t(__atomic_load_n(host_of(guest), __ATOMIC_ACQUIRE)));
+    }
+} g_proxy_block;
+#endif
 
 uint32_t guest_vtable(const VTableDesc& d) {
     auto it = g_vtables.find(&d);
@@ -115,11 +159,18 @@ uint32_t wrap_with(IUnknown* host, const VTableDesc& d) {
         if (logged++ < 20)
             rt::log("%s: host %p reused: %s proxy 0x%08X retired for a new %s", kBridge, static_cast<void*>(host),
                     old->second.desc->name, it->second, d.name);
+#if !defined(__SWITCH__)
+        g_proxy_block.remove(it->second);
+#endif
         g_by_guest.erase(old);
         g_by_host.erase(it);
         g_proxy_generation.fetch_add(1, std::memory_order_release);
     }
-    const uint32_t p = rt::heap_alloc(16, true);
+    uint32_t p = 0;
+#if !defined(__SWITCH__)
+    p = g_proxy_block.add(host);
+#endif
+    if (!p) p = rt::heap_alloc(16, true);
     wr32(p, guest_vtable(d));
     wr32(p + 4, kProxyMagic);
     g_by_guest[p] = Entry{host, &d};
@@ -165,6 +216,9 @@ IUnknown* lookup_proxy(uint32_t guest, decltype(&proxy_cache()) cache) {
 template<bool Receiver>
 IUnknown* resolve_proxy(uint32_t guest) {
     if (!guest) return nullptr;
+#if !defined(__SWITCH__)
+    if (IUnknown* host = g_proxy_block.find(guest)) return host;
+#endif
 #if defined(__SWITCH2__)
     auto* cache = active_proxy_cache;
     if (!cache) [[unlikely]] {
@@ -195,6 +249,9 @@ void forget(uint32_t guest) {
     std::lock_guard lk(g_mu);
     auto it = g_by_guest.find(guest);
     if (it == g_by_guest.end()) return;
+#if !defined(__SWITCH__)
+    g_proxy_block.remove(guest);
+#endif
     g_by_host.erase(it->second.host);
     g_by_guest.erase(it);
     g_proxy_generation.fetch_add(1, std::memory_order_release);

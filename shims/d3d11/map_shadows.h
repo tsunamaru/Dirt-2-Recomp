@@ -12,7 +12,7 @@ class MapShadows {
     using Key = std::pair<uint32_t, uint32_t>;
     using Table = std::map<Key, Value>;
     Table table;
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(_WIN32)
     using Node = typename Table::value_type;
     std::array<Node*, 512> recent{};
     Node*& slot(Key key) {
@@ -22,7 +22,7 @@ class MapShadows {
 #endif
 public:
     Value& get(Key key) {
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(_WIN32)
         auto& hit = slot(key);
         if (hit && hit->first == key) return hit->second;
         hit = &*table.try_emplace(key).first;
@@ -32,7 +32,7 @@ public:
 #endif
     }
     Value* find(Key key) {
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(_WIN32)
         auto* hit = slot(key);
         if (hit && hit->first == key) return &hit->second;
 #endif
@@ -43,7 +43,7 @@ public:
     void release(uint32_t proxy, Release free_shadow) {
         auto it = table.lower_bound({proxy, 0});
         while (it != table.end() && it->first.first == proxy) {
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(_WIN32)
             auto& hit = slot(it->first);
             if (hit == &*it) hit = nullptr;
 #endif

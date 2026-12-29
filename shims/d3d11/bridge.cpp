@@ -41,6 +41,7 @@ extern "C" {
 #include "guest_string.h"
 #include "render_size.h"
 #include "shadow_write.h"
+#include "buffer_ranges.h"
 #include "map_shadows.h"
 #if defined(__SWITCH2__) && defined(DIRT2_D3D11_DXVK)
 #include "upload_worker.h"
@@ -365,11 +366,16 @@ uint32_t wrap_by_iid(const GUID& iid, void* obj) {
 // and NO_OVERWRITE maps write into it and Unmap copies it to the host mapping
 // (the shadow keeps earlier contents, as NO_OVERWRITE expects); READ maps copy
 // the host data in first.
+//
+// Where the game's own code tells which part it writes (buffer_ranges.h), only
+// that is copied. Other NO_OVERWRITE maps copy the bytes that differ from a
+// baseline.
 struct MapShadow {
     uint32_t guest = 0, size = 0;
     void* host = nullptr;  // host mapping while mapped
     bool write = false, no_overwrite = false;
     uint32_t mapped_bytes = 0, buffer_bytes = 0;
+    shim::d3d11::BufferRange range;  // the part being written, if known at Map
 #if defined(__SWITCH2__)
     shim::d3d11::ShadowBaseline baseline;
 #else
@@ -386,6 +392,8 @@ struct ShadowMutex {
     void lock() { mutexLock(&mutex); }
     void unlock() { mutexUnlock(&mutex); }
 } g_shadow_mu;
+#elif defined(_WIN32)
+rt::Mutex g_shadow_mu;
 #else
 auto& g_shadow_mu = g_mu;
 #endif
@@ -545,7 +553,7 @@ void trace_exposure(uint32_t resource, uint32_t flags, HRESULT hr, const D3D11_T
 void on_release(uint32_t proxy) {
     std::lock_guard lk(g_mu);
     {
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(_WIN32)
         std::lock_guard shadows(g_shadow_mu);
 #endif
         g_maps.release(proxy, [](const MapShadow& sh) { rt::heap_free(sh.guest); });
@@ -729,7 +737,7 @@ void RECOMP_FN ctx_map(X86* c) {
 #if defined(DIRT2_D3D11_DXVK) && defined(__SWITCH__)
             BridgeTimer shadow_timer(g_map_shadow_ns, total_timer.enabled()), lock_timer(g_map_lock_ns, shadow_timer);
 #endif
-#if defined(__SWITCH2__)
+#if defined(__SWITCH2__) || defined(_WIN32)
             std::unique_lock exposure_lock(g_mu, std::defer_lock);
             if (exposure_read) exposure_lock.lock();
 #endif
@@ -752,7 +760,10 @@ void RECOMP_FN ctx_map(X86* c) {
             sh.write = type != D3D11_MAP_READ;
             sh.no_overwrite = type == D3D11_MAP_WRITE_NO_OVERWRITE;
             sh.mapped_bytes = size;
-            if (sh.no_overwrite) {
+#if !defined(__SWITCH2__)
+            sh.range = sh.no_overwrite ? shim::d3d11::locked_range(c, size) : shim::d3d11::BufferRange{};
+#endif
+            if (sh.no_overwrite && !sh.range.known) {
 #if defined(__SWITCH2__)
                 const bool reused = sh.baseline.begin(rt::host_ptr(sh.guest), size);
 #if defined(DIRT2_D3D11_DXVK)
@@ -859,7 +870,15 @@ void RECOMP_FN ctx_unmap(X86* c) {
                     BridgeTimer write_timer(g_shadow_write_ns, total_timer.enabled());
 #endif
                     size_t written = sh->mapped_bytes;
-                    if (sh->no_overwrite)
+                    auto range = sh->range;
+#if !defined(__SWITCH2__)
+                    if (!range.known && !sh->no_overwrite) range = shim::d3d11::filled_range(c, sh->guest, sh->mapped_bytes);
+#endif
+                    if (range.known) {
+                        written = range.bytes;
+                        std::memcpy(static_cast<uint8_t*>(sh->host) + range.offset, rt::host_ptr(sh->guest + range.offset),
+                                    written);
+                    } else if (sh->no_overwrite)
 #if defined(__SWITCH2__)
                         written = sh->baseline.upload(sh->host, rt::host_ptr(sh->guest));
 #else
@@ -899,6 +918,28 @@ void RECOMP_FN ctx_unmap(X86* c) {
     }
     c->esp += 4 * 4;
 }
+
+#if !defined(__SWITCH2__)
+// ---- the game's constant-buffer uploads ----
+//
+// Three functions of its DX11 renderer update a dynamic constant buffer and bind
+// it, a thousand times per frame. Done here, the data goes straight from guest
+// memory to the driver, without a shadow and its bookkeeping. WRITE_DISCARD
+// never looks at old contents, so a shadow made elsewhere cannot go stale.
+ID3D11DeviceContext* context_at(uint32_t address) {
+    return static_cast<ID3D11DeviceContext*>(to_receiver(rd32(address)));  //-V1114 made by wrap<ID3D11DeviceContext>
+}
+ID3D11Buffer* buffer_of(uint32_t proxy) {
+    return static_cast<ID3D11Buffer*>(to_host(proxy));  //-V1114 made by wrap<ID3D11Buffer>
+}
+bool upload_constants(ID3D11DeviceContext* context, ID3D11Buffer* res, const void* data, uint32_t size) {
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (!context || !res || FAILED(context->Map(res, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return false;
+    std::memcpy(m.pData, data, size);
+    context->Unmap(res, 0);
+    return true;
+}
+#endif
 
 // ---- creation with initial data ----
 
@@ -1572,3 +1613,56 @@ STDCALL(dxgi, CreateDXGIFactory1, 2) {
     if (a[1]) wr32(a[1], SUCCEEDED(hr) ? wrap_by_iid(iid, f) : 0);
     return uint32_t(hr);
 }
+
+#if !defined(__SWITCH2__)
+// thiscall (block {buffer, size, data}, context, stage), ret 8. The block's first
+// field doubles as the one-element array of buffers to bind.
+extern "C" void RECOMP_FN f_00FA0220(X86* c) {
+    const uint32_t block = c->ecx, buffer = rd32(block), stage = rd32(c->esp + 8);
+    if (buffer) {
+        auto* context = context_at(c->esp + 4);
+        ID3D11Buffer* host = buffer_of(buffer);
+        upload_constants(context, host, rt::host_ptr(rd32(block + 8)), rd32(block + 4));
+        if (context) switch (stage) {
+            case 1: context->VSSetConstantBuffers(0, 1, &host); break;
+            case 2: context->PSSetConstantBuffers(0, 1, &host); break;
+            case 3: context->HSSetConstantBuffers(0, 1, &host); break;
+            case 4: context->DSSetConstantBuffers(0, 1, &host); break;
+            case 5: context->CSSetConstantBuffers(0, 1, &host); break;
+            default: break;
+        }
+    }
+    c->esp += 4 + 8;
+}
+
+// thiscall (renderer, first register, data, registers), ret 12: part of the
+// bone palette at +0x1A0 (4x3 matrices; registers count from 12), then all of it
+// to the vertex shader's slot 4.
+extern "C" void RECOMP_FN f_00FA0FB0(X86* c) {
+    constexpr uint32_t kPaletteBytes = 0x348 * 4;
+    const uint32_t self = c->ecx, palette = self + 0x1A0;
+    const uint32_t first = rd32(c->esp + 4), data = rd32(c->esp + 8), count = rd32(c->esp + 12);
+    if (count) std::memmove(rt::host_ptr(palette + (first - 12) / 3 * 48), rt::host_ptr(data), count * 16);
+    auto* context = context_at(self + 0x10);
+    ID3D11Buffer* host = buffer_of(rd32(self + 0xECC));
+    upload_constants(context, host, rt::host_ptr(palette), kPaletteBytes);
+    if (context) context->VSSetConstantBuffers(4, 1, &host);
+    c->esp += 4 + 12;
+}
+
+// thiscall (renderer, value), ret 4: one float for the pixel shader's slot 5,
+// uploaded when it changes. The buffer has room for four.
+extern "C" void RECOMP_FN f_00FA1240(X86* c) {
+    const uint32_t self = c->ecx;
+    const float value = rdf32(c->esp + 4), delta = std::fabs(rdf32(self + 0xED4) - value);
+    if (delta > rdf32(0x012F2194)) {
+        auto* context = context_at(self + 0x10);
+        ID3D11Buffer* host = buffer_of(rd32(self + 0xED0));
+        wrf32(self + 0xED4, value);
+        const float data[4] = {value, 0, 0, 0};
+        upload_constants(context, host, data, sizeof data);
+        if (context) context->PSSetConstantBuffers(5, 1, &host);
+    }
+    c->esp += 4 + 4;
+}
+#endif
