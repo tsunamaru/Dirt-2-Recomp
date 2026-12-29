@@ -17,3 +17,9 @@ else()
   target_compile_options(test_virtual_controller PRIVATE -UNDEBUG -Wall -Wextra)
 endif()
 add_test(NAME virtual_controller COMMAND test_virtual_controller)
+
+# The unlock code's button sequence.
+add_executable(test_cheat_code test_cheat_code.cpp)
+target_compile_features(test_cheat_code PRIVATE cxx_std_20)
+target_include_directories(test_cheat_code PRIVATE ../..)
+add_test(NAME cheat_code COMMAND test_cheat_code)

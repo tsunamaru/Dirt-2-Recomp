@@ -5,7 +5,9 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "../frontend/cheats.h"
 #include "../guest_com.h"
+#include "cheat_code.h"
 
 using namespace shim;
 
@@ -95,6 +97,16 @@ uint8_t dik_of(SDL_Scancode s) {
     }
 }
 
+// The pad button that xinput.cpp makes of a key, for the ones the unlock code ends with.
+uint16_t pad_button_of(SDL_Scancode s) {
+    switch (s) {
+        case SDL_SCANCODE_ESCAPE: return CheatCode::kB;
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_SPACE: return CheatCode::kA;
+        default: return 0;
+    }
+}
+
 // ---- IDirectInputDevice8A ----
 
 uint32_t dev_get_caps(X86*, const Args& a) {  // (DIDEVCAPS*)
@@ -128,8 +140,9 @@ uint32_t dev_get_state(X86*, const Args& a) {  // (cbData, lpvData)
     if (d.kind == DevKind::Keyboard) {
         int n = 0;
         const bool* keys = SDL_GetKeyboardState(&n);
+        const uint16_t reserved = cheat_reserved_buttons();
         for (int s = 0; keys && s < n; ++s)
-            if (keys[s])
+            if (keys[s] && !(pad_button_of(SDL_Scancode(s)) & reserved))
                 if (const uint8_t dik = dik_of(SDL_Scancode(s)); dik && dik < size) wr8(out + dik, 0x80);
     } else {
         float dx = 0, dy = 0;

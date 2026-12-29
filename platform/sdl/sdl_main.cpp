@@ -27,6 +27,7 @@
 #include "../platform.h"
 #include "recomp/host.h"
 #include "recomp/startup_trace.h"
+#include "../../shims/frontend/cheats.h"
 #include "../../shims/vfs.h"
 
 namespace shim {
@@ -930,6 +931,7 @@ int main(int argc, char** argv) {
     shim::install_resolution_labels();
     shim::install_menu_patches(platform::metalfx_supported());
     shim::install_button_icons();
+    shim::install_cheats();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();

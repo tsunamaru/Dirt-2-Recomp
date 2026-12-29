@@ -136,6 +136,15 @@ The game shows them when the first controller is a PlayStation one as it starts.
 - **Platforms:** Windows, macOS, iOS and Android; so far only checked on Windows. The Switch builds ignore the option.
 - **Don't share such a build:** the icons are game data. To build without them again, configure with `-DDIRT2_PS3_DIR=` and rebuild.
 
+### Unlock code (for testing)
+
+Press **up, up, down, down, left, right, left, right, B, A** on the D-pad and buttons of the first controller (circle, then cross on a PlayStation one), or the arrow keys, Esc and Enter without a controller. The sound of buying a car confirms it. All events and locations open, and you own every car with its top upgrade, plus nearly all liveries.
+
+- It takes effect in the motorhome. Entered anywhere else, such as on the tour map, it waits until you are back there.
+- Don't enter it while looking at cars for sale: that list still offers cars you own by then, and charges for them.
+- The game doesn't save right away: it does after your next race. There is no way back in that profile, so keep a copy of the save if you want one.
+- Money, level and event results stay as they are.
+
 ### Prebuilt binaries (GitHub Actions)
 
 `.github/workflows/build.yml` builds macOS, iOS, Android, Switch and Switch 2 on demand through **Actions → Build → Run workflow**.

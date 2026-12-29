@@ -25,6 +25,12 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `frontend/b_persistent.pssg`. Checked on Windows only.
 - The controls menu names a connected PlayStation controller ("DualSense Controller")
   instead of "Xbox 360 Controller", through the localisation hook; no PS3 disc needed.
+- Unlock code for testing (README): `shims/frontend/cheats.cpp` applies the game's own
+  two unlock packs (`007AC480`, sold nowhere) and reloads the tour map (`00645A10`).
+  Both must run inside the flow update `00473DE0`: messages sent to the menus' display
+  from outside it are lost, and the map then hangs. It waits for the tour map to close:
+  entering an event from a map drawn before the unlock crashed. The game's leftover
+  developer routine `0056F240` is no use, its unlock step `0071EF20` is empty.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)

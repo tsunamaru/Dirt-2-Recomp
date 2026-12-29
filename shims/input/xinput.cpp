@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../frontend/cheats.h"
 #include "../shim.h"
 #include "../d3d9/capture.h"
 
@@ -248,7 +249,10 @@ STDCALL_ORD(xinput1_3, 2, 2) {  // XInputGetState(index, XINPUT_STATE*)
         s.buttons &= ~dump_buttons;
     }
 #endif
-    if (idx == 0) apply_script(s);
+    if (idx == 0) {
+        apply_script(s);
+        s.buttons = shim::cheat_filter(s.buttons);
+    }
     if (!(s == g_last[idx])) {
         g_last[idx] = s;
         ++g_packet[idx];
