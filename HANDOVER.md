@@ -72,6 +72,7 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   fewer of the quiet London ambience clips; the crowds themselves are the same.
 - The Software mix is 3-4 dB quieter than what the original plays when it only offers
   Software (it keeps the Rapture volumes then).
+- `DIRT2_BENCHMARK_FILE` works: `CommandLineToArgvW` dropped all arguments.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)

@@ -157,13 +157,31 @@ STDCALL(shell32, ShellExecuteA, 6) {
     return 2;  // SE_ERR_FNF
 }
 STDCALL(shell32, CommandLineToArgvW, 2) {
-    // One argument: the executable path.
-    const std::string exe = std::string(vfs::kInstallDir) + "\\dirt2_game.exe";
-    const uint32_t block = rt::heap_alloc(uint32_t(8 + (exe.size() + 1) * 2), true);
-    wr32(block, block + 8);
-    wr32(block + 4, 0);
-    copy_out_w(block + 8, uint32_t(exe.size() + 1), exe);
-    if (a[1]) wr32(a[1], 1);
+    // Splits at spaces outside quotes; our own command line has no escaped quotes.
+    std::vector<std::string> args;
+    bool quoted = false, inside = false;
+    for (const char ch : from_utf16(a[0])) {
+        if (ch == ' ' && !quoted) {
+            inside = false;
+            continue;
+        }
+        if (!inside) args.emplace_back();
+        inside = true;
+        if (ch == '"') quoted = !quoted;
+        else args.back() += ch;
+    }
+    const uint32_t count = uint32_t(args.size());
+    uint32_t bytes = 4 * (count + 1);
+    for (const std::string& arg : args) bytes += uint32_t(arg.size() + 1) * 2;
+    const uint32_t block = rt::heap_alloc(bytes, true);
+    uint32_t at = block + 4 * (count + 1);
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t chars = uint32_t(args[i].size() + 1);
+        wr32(block + 4 * i, at);
+        copy_out_w(at, chars, args[i]);
+        at += 2 * chars;
+    }
+    if (a[1]) wr32(a[1], count);
     return block;
 }
 
