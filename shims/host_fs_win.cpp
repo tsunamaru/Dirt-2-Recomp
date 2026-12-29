@@ -22,4 +22,10 @@ uint64_t file_index(int fd) {
     return uint64_t(info.nFileIndexHigh) << 32 | info.nFileIndexLow;
 }
 
+bool host_truncate(int fd, int64_t size) {
+    FILE_END_OF_FILE_INFO info;
+    info.EndOfFile.QuadPart = size;
+    return SetFileInformationByHandle(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), FileEndOfFileInfo, &info, sizeof info);
+}
+
 }  // namespace shim

@@ -237,6 +237,15 @@ void test_files() {
     CHECK(kernel32("SetFilePointer", {f, 100, 0, 0}) == 100 && kernel32("SetEndOfFile", {f}));
     CHECK(kernel32("GetFileSizeEx", {f, n}) && rd64(n) == 100);
 
+    // Growing a file (the game's 2 GB replay) must not write its contents.
+    IO_COUNTERS before, after;
+    CHECK(GetProcessIoCounters(GetCurrentProcess(), &before));
+    CHECK(kernel32("SetFilePointer", {f, 256 << 20, 0, 0}) == 256 << 20 && kernel32("SetEndOfFile", {f}));
+    CHECK(GetProcessIoCounters(GetCurrentProcess(), &after));
+    CHECK(after.WriteTransferCount - before.WriteTransferCount < 1 << 20);
+    CHECK(kernel32("SetFilePointer", {f, 0, 0, 1}) == 256 << 20 && fs::file_size(host) == 256 << 20);
+    CHECK(kernel32("SetFilePointer", {f, 100, 0, 0}) == 100 && kernel32("SetEndOfFile", {f}));
+
     // Names: wildcards, any case, and beyond ASCII.
     const uint32_t wide = rt::heap_alloc(512, true);
     const std::u16string name = u"C:\\Users\\Player\\Documents\\My Games\\Zo\u00eb \u65e5.sav";

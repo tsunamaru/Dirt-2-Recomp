@@ -82,6 +82,9 @@ ctest --test-dir build/windows-tests --output-on-failure
 - **Direct3D structs** come from the real Windows headers and can differ from the
   32-bit game's: `D3DADAPTER_IDENTIFIER9` has 4 bytes of tail padding on x64, which
   the system writes, unlike DXVK. Such structs need their own `Arg<>` in the bridge.
+- **Country:** the game sees the user's own (`LOCALE_SABBREVCTRYNAME`), so "USA" gets
+  American text and dates and its three start-screen speech lines. Elsewhere it is
+  always "GBR", which has one line.
 - **DXGI** is kept from managing the window (Alt+Enter, mode changes); the bridge
   answers `MakeWindowAssociation` and `ResizeTarget` itself.
 - **Crash reports** go to `dirt2.log` with one `module+0xoffset` line per host frame.

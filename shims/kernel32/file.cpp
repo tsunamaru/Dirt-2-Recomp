@@ -403,7 +403,7 @@ STDCALL(kernel32, SetEndOfFile, 1) {
     auto f = file_for(a[0]);
     if (!f) return 0;
     std::lock_guard lk(f->mu);
-    return ::ftruncate(f->fd, ::lseek(f->fd, 0, SEEK_CUR)) == 0 ? 1 : 0;
+    return host_truncate(f->fd, ::lseek(f->fd, 0, SEEK_CUR)) ? 1 : 0;
 }
 STDCALL(kernel32, GetFileType, 1) {
     auto f = file_for(a[0]);

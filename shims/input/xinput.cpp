@@ -73,13 +73,20 @@ void refresh_pads() {
         for (SDL_Gamepad*& p : g_pads)
             if (!p) {
                 p = SDL_OpenGamepad(ids[i]);
-                if (p) rt::log("xinput: player slot -> %s", SDL_GetGamepadName(p));
+                if (p) {
+                    const bool wireless = SDL_GetGamepadConnectionState(p) == SDL_JOYSTICK_CONNECTION_WIRELESS;
+                    rt::log("xinput: player slot -> %s (%s)", SDL_GetGamepadName(p), wireless ? "wireless" : "wired");
+                } else if (static SDL_JoystickID failed = 0; failed != ids[i]) {  // retried at every poll
+                    failed = ids[i];
+                    rt::log("xinput: cannot open %s: %s", SDL_GetGamepadNameForID(ids[i]), SDL_GetError());
+                }
                 break;
             }
     }
     SDL_free(ids);
     for (SDL_Gamepad*& p : g_pads)
         if (p && !SDL_GamepadConnected(p)) {
+            rt::log("xinput: %s disconnected", SDL_GetGamepadName(p));
             SDL_CloseGamepad(p);
             p = nullptr;
         }

@@ -1,9 +1,15 @@
 // kernel32: code pages, locale and string APIs. The process runs as
 // English (United Kingdom), code page 1252; 1252 is treated as Latin-1.
+// On Windows only the country is the user's own (country_code).
 #include <algorithm>
 #include <cctype>
 #include <cwctype>
 #include <ctime>
+
+#if defined(_WIN32)
+#include <windows.h>
+#undef CP_UTF8
+#endif
 
 #include "../shim.h"
 
@@ -88,6 +94,16 @@ int compare16(std::u16string a, std::u16string b, bool icase) {
     return r < 0 ? 1 : r == 0 ? 2 : 3;  // CSTR_LESS_THAN / EQUAL / GREATER_THAN
 }
 
+// LOCALE_SABBREVCTRYNAME. "USA" gets the game's American English: its own text
+// and dates, and three start-screen speech lines where other countries have one.
+std::string country_code() {
+#if defined(_WIN32)
+    char code[9];
+    if (GetLocaleInfoA(LOCALE_USER_DEFAULT, LOCALE_SABBREVCTRYNAME, code, sizeof code) > 0) return code;
+#endif
+    return "GBR";
+}
+
 std::string locale_info(uint32_t type) {
     switch (type & 0xFFFF) {
         case 0x0001: return "0809";            // LOCALE_ILANGUAGE
@@ -96,7 +112,7 @@ std::string locale_info(uint32_t type) {
         case 0x0004: return "English";         // LOCALE_SNATIVELANGNAME
         case 0x0005: return "44";              // LOCALE_ICOUNTRY
         case 0x0006: return "United Kingdom";
-        case 0x0007: return "GBR";
+        case 0x0007: return country_code();
         case 0x000B: return "850";             // LOCALE_IDEFAULTCODEPAGE
         case 0x000C: return ",";               // LOCALE_SLIST
         case 0x000E: return ".";               // LOCALE_SDECIMAL

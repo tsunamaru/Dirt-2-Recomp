@@ -30,6 +30,9 @@ inline int host_mkdir(const char* path) {
 int open_directory(const char* path);
 // What st_ino is elsewhere (the CRT leaves it 0).
 uint64_t file_index(int fd);
+// Sets the file's size, keeping its position. The CRT's ftruncate() writes zeros
+// up to a larger size: 2 GB for the replay file at every race start.
+bool host_truncate(int fd, int64_t size);
 
 // The VFS joins and compares host paths with forward slashes, which Windows accepts.
 inline std::string host_slashes(std::string p) {
@@ -42,6 +45,7 @@ inline uint64_t file_index(int fd) {
     struct stat st;
     return ::fstat(fd, &st) == 0 ? uint64_t(st.st_ino) : 0;
 }
+inline bool host_truncate(int fd, int64_t size) { return ::ftruncate(fd, off_t(size)) == 0; }
 inline std::string host_slashes(std::string p) { return p; }
 #endif
 

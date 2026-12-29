@@ -14,6 +14,11 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - C/C++ changes are linted with PVS-Studio (`//-V` comments give the reason).
 - User play test: sound works, the intro Battersea race finished without major
   issues; some minor ones to follow.
+- Fixed after it: a 1.7 s freeze between "one to watch" and the countdown (the CRT's
+  ftruncate() wrote 2 GB of zeros into the replay file, now `host_truncate`), and
+  one fixed start-screen speech line (the game plays three for the country "USA",
+  one elsewhere; the port always said "GBR").
+- User check: a DualSense works over USB and Bluetooth.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)
