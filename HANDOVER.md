@@ -37,6 +37,15 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `shims/misc/replay_ring.cpp` makes it 64 MB (16 on phones and Switch), so the game's own
   10 s limits decide. Checked on Windows at 70-110 fps, also with the ring full, and by
   the user after a real crash.
+- Original game's bug, fixed for all platforms: dust behind the crowd showed through it in
+  daytime races. The dust is drawn small before the main scene and laid over the picture;
+  only the depth pass hides it, and the crowd was not in it. `shims/misc/crowd_depth.cpp`
+  puts it there, depth only, so motion blur is as before. Checked on Windows in D3D11 and
+  D3D9 at the first Battersea hairpin, and in D3D11 on four other tracks. Benchmark race
+  at 3840x2160 8x MSAA: 243 fps, 247-248 without it. Left as it was: flat cut-out
+  spectators beyond about 40 m, and night races, where the game puts the crowd into the
+  depth pass itself. The user played day and night stages: dust is right in both.
+  Not run: other platforms.
 - Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
   handbrake and letting go, about once a second, while it was on (countdown, driving,
   replays). The lever counted as down while its animation time was 0.01 s or less, also on

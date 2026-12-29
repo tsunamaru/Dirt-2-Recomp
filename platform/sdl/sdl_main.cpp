@@ -33,6 +33,7 @@
 #include "../../shims/frontend/cheats.h"
 #include "../../shims/misc/driver_handbrake.h"
 #include "../../shims/misc/gravel_hits.h"
+#include "../../shims/misc/crowd_depth.h"
 #include "../../shims/misc/replay_ring.h"
 #include "../../shims/vfs.h"
 
@@ -965,6 +966,7 @@ int main(int argc, char** argv) {
     shim::install_replay_ring();
     shim::install_driver_handbrake();
     shim::install_gravel_hits();
+    shim::install_crowd_depth();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();
