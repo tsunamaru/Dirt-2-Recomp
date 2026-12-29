@@ -31,6 +31,12 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   from outside it are lost, and the map then hangs. It waits for the tour map to close:
   entering an event from a map drawn before the unlock crashed. The game's leftover
   developer routine `0056F240` is no use, its unlock step `0071EF20` is empty.
+- Original game's bug, fixed (the code is the same for all platforms): the instant replay and the flashback went
+  back less far the higher the frame rate (10 s at 60 fps, 5 at 120), too little to leave
+  a crash that ends the race. Their seconds are a 3.5 MB ring of one snapshot per frame;
+  `shims/misc/replay_ring.cpp` makes it 64 MB (16 on phones and Switch), so the game's own
+  10 s limits decide. Checked on Windows at 70-110 fps, also with the ring full, and by
+  the user after a real crash.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)

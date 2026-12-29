@@ -28,6 +28,7 @@
 #include "recomp/host.h"
 #include "recomp/startup_trace.h"
 #include "../../shims/frontend/cheats.h"
+#include "../../shims/misc/replay_ring.h"
 #include "../../shims/vfs.h"
 
 namespace shim {
@@ -932,6 +933,7 @@ int main(int argc, char** argv) {
     shim::install_menu_patches(platform::metalfx_supported());
     shim::install_button_icons();
     shim::install_cheats();
+    shim::install_replay_ring();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();
