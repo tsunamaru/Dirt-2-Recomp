@@ -31,6 +31,9 @@
 - **SEH:** functions that write `fs:[0]`, or call a small, widely used helper that does (`__SEH_prolog4`, `_EH_prolog`), get a `setjmp` landing pad (`RecompFrame` with the function's sorted block labels). `RaiseException` walks the guest chain and calls the lifted `__CxxFrameHandler`. Catch and `__except` continuations resume through `recomp_resume_at(label)`, which longjmps into the owning frame. About 2,000 functions needed this.
 - **Immediates** must be masked to the operation width: a sign-extended `push imm8` was once truncated.
 - **Threads:** real host threads, each with its own context, guest stack (with guard pages) and TEB/TLS. `Interlocked*` and the sync objects are implemented on host atomics and condition variables.
+- **Registers:** C locals inside a lifted function, written back to the context only around calls (dirty ones) and reloaded after. Keeping them in the context instead costs about half the speed: the compiler must assume that every guest store changes them.
+- **x86-64 hosts:** `volatile` guest accesses are enough for TSO (acquire/release also pins the register block), each SSE instruction maps to its own intrinsic, and Clang's `preserve_none` suits functions that sync everything around calls anyway.
+- **Hot functions:** sample the instruction pointer of all threads in play, list the functions (`config/hot.txt`, `recomp lift --hot`), and let the lifter put them into one file with their small callees.
 - **Memory ordering (TSO):** x86 is TSO and ARM64 is weak. A `RECOMP_TSO` build makes every guest load an acquire and every store a release (`ldar`/`stlr`; unaligned accesses use plain copies with fences), and memory `xchg` is atomic. It is on by default; the cost was acceptable, and it rules out a whole class of races.
 
 ## Function hooks (host replaces a lifted function)
@@ -38,8 +41,9 @@
 Needed when a behaviour must change inside the game's code and there is no vtable slot to patch. For example: answering a missing localisation id.
 
 - Keep a `config/hooks.txt` (one hex address per line) and pass `recomp lift --hooks <file>`.
-- For each listed address, the lifter emits the body as `f_X_orig` and declares that name only in its own file. `funcs.h` and every caller stay unchanged, so only one generated file recompiles.
-- The host defines `extern "C" void f_X(X86* c)`. It reads its arguments from `c->esp + 4...`, does its work and returns with `c->esp += 4 * (1 + nargs)` for stdcall or thiscall, or calls `f_X_orig(c)`.
+- For each listed address, the lifter emits the body as `f_X_orig` and declares that name only in its own file. `funcs.h` and every caller stay unchanged, so only one generated file recompiles. Without a host definition, a weak `f_X` calls the original.
+- `ADDR cdecl N` in that file: the host defines `uint32_t h_X(N arguments)` instead (memcpy, memset). Callers then need no register sync.
+- The host defines `extern "C" void RECOMP_FN f_X(X86* c)`. It reads its arguments from `c->esp + 4...`, does its work and returns with `c->esp += 4 * (1 + nargs)` for stdcall or thiscall, or calls `f_X_orig(c)`.
 - Write generated files only when their content changed, so a re-lift stays incremental.
 - **vtable hooks need no lifter change.** Check that the slot holds the expected function (for example `0x005704E0` at `0x0131B6C0`), then write a host thunk there (`rt::alloc_thunk`). The hook can call the original with `rt::invoke(c, addr, {args}, thiscall)`.
 

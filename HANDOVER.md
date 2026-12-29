@@ -8,7 +8,7 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - D3D11 (default) and D3D9 bridges call the system's own DLLs; no DXVK.
 - Checked by scripted runs (`DIRT2_INPUT_SCRIPT`): title, new profile, save and
   reload, career hub, and a Battersea race in 1080p on an RTX 3090 Ti: 100-150 fps
-  on D3D11, 50-110 on D3D9. `DIRT2_D3D9_TESTS`: 46 of 46 pass on its driver.
+  on D3D11, 50-110 on D3D9 (faster since, see below). `DIRT2_D3D9_TESTS`: 46 of 46 pass on its driver.
 - Found on the way: x64 `D3DADAPTER_IDENTIFIER9` is 4 bytes longer than the
   game's, and the system writes them, unlike DXVK.
 - C/C++ changes are linted with PVS-Studio (`//-V` comments give the reason).
@@ -73,6 +73,29 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - The Software mix is 3-4 dB quieter than what the original plays when it only offers
   Software (it keeps the Rapture volumes then).
 - `DIRT2_BENCHMARK_FILE` works: `CommandLineToArgvW` dropped all arguments.
+- Speed on Windows (user report: a third of the original's). Same benchmark race, 8 cars,
+  3840x2160 4x MSAA, RTX 3090 Ti and i7-12700K, the game's own result: original 423 fps,
+  port 110 before, 255-262 now (minimum 94 before, 185-219 now); D3D9 70 before, 85 now.
+  The render thread was the limit, the graphics card idled at 38%. How the parts work
+  and what to keep: docs/WINDOWS.md, Performance. What it brought, in order:
+  - lifted code: guest registers in C locals, `volatile` guest memory instead of
+    acquire/release, SSE intrinsics, `preserve_none`, hot functions in one file
+    (`config/hot.txt`). Its time is now 1.3 times the original's, about 3 times before;
+  - D3D11 bridge: objects found without a lock, only the written range of a buffer
+    copied (2 MB per frame, not 12), constant buffers uploaded directly
+    (`00FA0220`, `00FA0FB0`, `00FA1240`). The ranges in `buffer_ranges.h` were checked
+    against a fill pattern in races on 9 tracks: no write outside them;
+  - Windows' own locks and condition variables (`recomp/host_lock.h`), and host
+    memcpy/memset for the game's.
+  What is left is spread thin: lifted code about 0.5 ms per frame more than the original,
+  copies through the guest shadows 0.25, the bridge 0.2.
+- The register locals, the hot file and the buffer ranges apply to every platform; the
+  rest is for x86-64 or Windows. Lifter tests: 1346 of 1346, as Windows builds the code and
+  as the others do (`RECOMP_PORTABLE`). macOS, iOS, Android and Switch: compile checks only,
+  not run. **Lift again before building** (`--hot`, new `hooks.txt`).
+- Unicorn 2.1.1 (lifter tests) does not configure itself under `C:\Program Files`: its
+  `configure` needs the compiler's short path, then `create_config` for `config-host.h` and
+  `x86_64-softmmu/config-target.h`, and `CONFIG_INT128`.
 - Not checked yet: a full career session, wheels, online features, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)

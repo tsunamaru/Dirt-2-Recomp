@@ -63,6 +63,30 @@ time, then asks.
   resolution menu lists scales of the desktop's size, and Windows stretches the
   result to the window.
 
+## Performance
+
+At high frame rates the render thread is the limit, not the graphics card. What
+keeps it fast, and is easy to undo by accident:
+
+- **Registers are C locals** in lifted functions. They go back to the `X86` context
+  only around calls (`sync_registers` in `fn_lifter.cpp`). Host code sees current
+  registers when it is called, not at any other moment, a crash report included.
+- **Guest memory** accesses are `volatile`, which is all x86 ordering needs on an x86
+  host. Acquire/release, as on ARM64, forces every register out to memory around
+  each access.
+- **SSE instructions** become their own intrinsics (`lift_sse_x86.cpp`), which also
+  gives the original's exact `rcpps`/`rsqrtps` results.
+- **Calling convention:** everything that takes an `X86*` and can be reached from
+  lifted code is `RECOMP_FN` (`preserve_none`). A shim without it does not compile.
+- **Hot functions** (`tools/recomp/config/hot.txt`) share one source file.
+- **Bridge:** object lookup without a lock (`ProxyBlock`), and Unmap copies only the part
+  of a vertex or index buffer that the game wrote (`shims/d3d11/buffer_ranges.h`).
+- **Locks** on hot paths come from `recomp/host_lock.h`; `std::mutex` is winpthreads',
+  with several kernel calls per wake-up.
+
+Compiler flags are not worth another try: `-O3`, `-Os`, AVX2 (`x86-64-v3`) and a higher
+inline threshold for the hot file were all level or slower.
+
 ## Tests
 
 `tests/windows` covers the host layer without the game or a display:

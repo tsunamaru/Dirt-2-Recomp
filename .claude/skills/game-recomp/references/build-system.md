@@ -57,7 +57,8 @@ Platforms are `macos`, `iphoneos` and `iphonesimulator`. Outputs never overlap, 
 ```bash
 cmake --build build/macos-arm64 --target recomp
 ./build/macos-arm64/tools/recomp/recomp lift "<game>/game.exe" --out generated \
-    --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt --include-dead
+    --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt \
+    --hot tools/recomp/config/hot.txt --include-dead
 cmake --build build/macos-arm64       # about 3–5 min full; incremental after a hook change
 ```
 
