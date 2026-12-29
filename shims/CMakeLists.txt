@@ -26,6 +26,9 @@ add_library(dirt2_shims OBJECT
   video/bink_decoder.cpp
   audio/openal.cpp
   audio/vorbisfile.cpp)
+if(WIN32)
+  target_sources(dirt2_shims PRIVATE host_fs_win.cpp)
+endif()
 # Touch controls are absent from Switch and macOS binaries. Keep the implementation
 # portable for other SDL targets, including future non-Apple desktop builds.
 if(NOT DIRT2_SWITCH AND NOT (APPLE AND NOT DIRT2_IOS))
@@ -64,7 +67,7 @@ target_compile_options(dirt2_shims PRIVATE -Wall -Wno-unused-parameter -Wno-unus
 
 # The D3D11/DXGI bridge compiles against DXMT's headers only: DXVK's include
 # path has its own d3d11.h, and both declare IUnknown.
-if(DIRT2_HAVE_DXMT OR DIRT2_HAVE_DXVK_D3D11)
+if(DIRT2_HAVE_DXMT OR DIRT2_HAVE_DXVK_D3D11 OR DIRT2_WINDOWS)
   add_library(dirt2_shims_d3d11 OBJECT d3d11/bridge.cpp)
   if(DIRT2_SWITCH_DXVK)
     target_sources(dirt2_shims_d3d11 PRIVATE d3d11/shader_preload.cpp)
@@ -74,6 +77,8 @@ if(DIRT2_HAVE_DXMT OR DIRT2_HAVE_DXVK_D3D11)
   if(DIRT2_HAVE_DXVK_D3D11)
     target_compile_definitions(dirt2_shims_d3d11 PRIVATE DIRT2_D3D11_DXVK=1)
     target_link_libraries(dirt2_shims_d3d11 PUBLIC recomp_runtime dxvk_d3d9)
+  elseif(DIRT2_WINDOWS)
+    target_link_libraries(dirt2_shims_d3d11 PUBLIC recomp_runtime dxvk_d3d9)  # the system's D3D11
   else()
     target_link_libraries(dirt2_shims_d3d11 PUBLIC recomp_runtime dxmt)
   endif()

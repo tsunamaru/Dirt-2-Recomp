@@ -1,7 +1,6 @@
 // advapi32, shell32, shlwapi, version, ole32, oleaut32, imagehlp, crypt32,
 // wintrust, winmm: the small DLLs.
 #include "../debug_env.h"
-#include <sys/stat.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -9,6 +8,7 @@
 #include <mutex>
 #include <vector>
 
+#include "../host_fs.h"
 #include "../shim.h"
 #include "../vfs.h"
 
@@ -85,7 +85,7 @@ void mkdirs(const std::string& host) {
     std::string cur;
     for (size_t i = 0; i <= host.size(); ++i) {
         if (i == host.size() || host[i] == '/') {
-            if (!cur.empty()) ::mkdir(cur.c_str(), 0755);
+            if (!cur.empty()) host_mkdir(cur.c_str());
         }
         if (i < host.size()) cur += host[i];
     }

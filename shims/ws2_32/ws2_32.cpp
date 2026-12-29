@@ -1,8 +1,12 @@
 // Winsock (ordinals). The game only uses sockets for the online (Quazal) and
 // update services, which no longer exist, so the network reports itself down.
 // Byte-order helpers and address parsing are real.
+#if defined(_WIN32)
+#include <cstdio>
+#else
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#endif
 
 #include "../shim.h"
 
@@ -55,16 +59,30 @@ STDCALL_ORD(ws2_32, 14, 1) { return __builtin_bswap32(a[0]); }                  
 STDCALL_ORD(ws2_32, 9, 1) { return __builtin_bswap16(uint16_t(a[0])); }          // htons
 STDCALL_ORD(ws2_32, 15, 1) { return __builtin_bswap16(uint16_t(a[0])); }         // ntohs
 STDCALL_ORD(ws2_32, 11, 1) {                                                      // inet_addr
+#if defined(_WIN32)  // winsock2.h defines macros with the names used here
+    unsigned b[4];
+    char rest;
+    if (!a[0] || std::sscanf(a.str(0), "%3u.%3u.%3u.%3u%c", &b[0], &b[1], &b[2], &b[3], &rest) != 4 ||
+        b[0] > 255 || b[1] > 255 || b[2] > 255 || b[3] > 255)
+        return 0xFFFFFFFF;
+    return b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24;
+#else
     in_addr x{};
     return a[0] && inet_pton(AF_INET, a.str(0), &x) == 1 ? x.s_addr : 0xFFFFFFFF;
+#endif
 }
 STDCALL_ORD(ws2_32, 12, 1) {  // inet_ntoa (returns a per-thread static buffer)
     static thread_local uint32_t buf = 0;
     if (!buf) buf = rt::heap_alloc(16);
+#if defined(_WIN32)
+    char s[16];
+    std::snprintf(s, sizeof s, "%u.%u.%u.%u", a[0] & 0xFF, a[0] >> 8 & 0xFF, a[0] >> 16 & 0xFF, a[0] >> 24);
+#else
     in_addr x{};
     x.s_addr = a[0];
     char s[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &x, s, sizeof s);
+#endif
     copy_out(buf, 16, s);
     return buf;
 }

@@ -270,6 +270,38 @@ struct Arg<void**> {
     }
 };
 
+// The window handle the host's Direct3D takes for one of ours: its HWND on
+// Windows; DXVK's native build takes the SDL window itself.
+inline HWND device_hwnd(platform::Window w) {
+#if defined(_WIN32)
+    return HWND(platform::native_window(w));
+#else
+    return HWND(w);
+#endif
+}
+
+#if defined(_WIN32)
+// Handles have distinct pointer types here (void* in the other hosts' headers).
+template <>
+struct Arg<HWND> {
+    static constexpr bool unsafe = false;
+    uint32_t s;
+    HWND get() const { return s ? device_hwnd(host_window(s)) : nullptr; }
+    void done() {}
+};
+// Handle outs: NULL, like void** above.
+template <typename H>
+struct Arg<H*, std::enable_if_t<std::is_same_v<H, HWND> || std::is_same_v<H, HDC>>> {  //-V730 always made as Arg{slot}
+    static constexpr bool unsafe = false;
+    uint32_t s;
+    H v = nullptr;
+    H* get() { return s ? &v : nullptr; }
+    void done() {
+        if (s) wr32(s, 0);
+    }
+};
+#endif
+
 // REFIID / REFGUID.
 template <>
 struct Arg<const GUID&> {
@@ -418,8 +450,9 @@ void unsupported_call(X86* c) {
 template <typename F, F M>
 struct BridgeImpl;
 
-template <typename C, typename R, typename... A, R (C::*M)(A...)>
-struct BridgeImpl<R (C::*)(A...), M> {
+// noexcept(N): Clang makes the nothrow of MinGW's d3d9.h part of the type.
+template <typename C, typename R, typename... A, bool N, R (C::*M)(A...) noexcept(N)>
+struct BridgeImpl<R (C::*)(A...) noexcept(N), M> {
     template <size_t I>
     using arg_t = typename ArgFor<M, I, nth_t<I, A...>, prev_t<I, A...>>::type;
 

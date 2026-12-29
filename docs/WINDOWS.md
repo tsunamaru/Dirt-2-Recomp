@@ -1,0 +1,90 @@
+# Windows x86_64
+
+A native 64-bit build that draws through the system's own Direct3D: D3D11 by
+default, D3D9 with `DIRT2_RENDERER=dx9`. No DXVK, MoltenVK or DXMT.
+
+## What you need
+
+- **LLVM Clang**, from `LLVM_ROOT` or `C:\Program Files\LLVM`.
+- **MinGW-w64** (UCRT, posix threads, SEH) for headers and libraries, from
+  `MINGW_ROOT` or `C:\ProgramData\mingw64\mingw64` (Chocolatey's `mingw`).
+- **pkgconf** from MSYS2, in `MSYS2_ROOT` or `C:\tools\msys64`
+  (`pacman -S mingw-w64-ucrt-x86_64-pkgconf`). CMake rejects the `pkg-config` that
+  comes with Strawberry Perl.
+- CMake 3.25+, Ninja, Git for Windows (Git Bash) and GNU make (Chocolatey's `make`).
+- Your own copy of the game, PC version 1.1.
+
+`platform/windows/toolchain.cmake` combines the compilers. Checked with LLVM 23.1.3
+and MinGW-w64 GCC 16.2. Don't compile the game with GCC itself: for MinGW it points
+several weak functions of one file at the first of them, so a missing import would
+be reported under another import's name.
+
+## Build
+
+The libraries, once (about 4 minutes), into `build/deps/windows-x64`:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" tools/scripts/build_deps.sh windows-x64
+```
+
+The recompiler, and the game's code as C in `generated/`:
+
+```powershell
+cmake -S . -B build/windows-tools -G Ninja --toolchain platform/windows/toolchain.cmake -DDIRT2_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/windows-tools --target recomp
+build/windows-tools/tools/recomp/recomp.exe lift "<game folder>/dirt2_game.exe" --out generated --entries tools/recomp/config/entries.txt --hooks tools/recomp/config/hooks.txt --include-dead
+```
+
+The game (about 3 minutes the first time):
+
+```powershell
+cmake --preset windows-x64
+cmake --build --preset windows-x64
+```
+
+`dirt2.exe` needs no DLLs beyond Windows' own; keep `gamecontrollerdb.txt` next to
+it. It is over 1 GB because of its debug information: `llvm-strip` takes a copy down
+to about 130 MB, but keep the original to read crash reports.
+
+## Run
+
+```powershell
+build/windows-x64/dirt2.exe --game "<game folder>"
+```
+
+Without `--game` it uses a `Dirt 2` folder next to it, then the folder chosen last
+time, then asks.
+
+- **Saves, settings and logs:** `%LOCALAPPDATA%\Dirt2Recomp` (`DIRT2_DATA_DIR`
+  overrides it). `dirt2.log` is this run, `dirt2.prev.log` the one before.
+- **Window:** borderless fullscreen; `DIRT2_WINDOWED=1` keeps a normal window. The
+  resolution menu lists scales of the desktop's size, and Windows stretches the
+  result to the window.
+
+## Tests
+
+`tests/windows` covers the host layer without the game or a display:
+
+```powershell
+cmake -S tests/windows -B build/windows-tests -G Ninja --toolchain ../../platform/windows/toolchain.cmake
+cmake --build build/windows-tests
+ctest --test-dir build/windows-tests --output-on-failure
+```
+
+## Differences from the other hosts
+
+- **Guest memory** is a 4 GB reservation and commits are real. Memory the game
+  reserved but never committed faults, where macOS reads zeroes.
+- **Threads that run guest code** use `rt::start_host_thread`, whose stack is
+  reserved: `pthread_create` from winpthreads commits all of it (64 MB each).
+- **Files** open in binary mode. Paths are UTF-8 through the application manifest
+  (`platform/windows/dirt2.manifest`), so every executable must include it.
+- **Direct3D structs** come from the real Windows headers and can differ from the
+  32-bit game's: `D3DADAPTER_IDENTIFIER9` has 4 bytes of tail padding on x64, which
+  the system writes, unlike DXVK. Such structs need their own `Arg<>` in the bridge.
+- **DXGI** is kept from managing the window (Alt+Enter, mode changes); the bridge
+  answers `MakeWindowAssociation` and `ResizeTarget` itself.
+- **Crash reports** go to `dirt2.log` with one `module+0xoffset` line per host frame.
+  Name them with `llvm-symbolizer --relative-address --obj=<exe> 0x<offset>`.
+  Without its data files the game stops itself on purpose, early on: `006A16AB`
+  writes to address 1 when a protected file fails to open.

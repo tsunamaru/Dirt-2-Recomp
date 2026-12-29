@@ -9,6 +9,8 @@
 //   avoid exhausting Horizon's mapping resources during race loading. Backing
 //   stays mapped; release/decommit zero it. Windows commitment is bookkeeping
 //   at page granularity; physical backing is coarser on Horizon.
+//   Windows: a 4 GB reservation; commits are real, so only committed pages are
+//   accessible. Released and decommitted pages stay mapped and read as zero.
 //   Switch 2/HEN: one owned 4 GiB heap slice, initially inaccessible. Commit
 //   enables ordinary RW page permissions; no privileged process/code mapping.
 // The low 64 KB stay inaccessible to catch null-pointer accesses.
@@ -19,11 +21,14 @@
 #if defined(__SWITCH2__)
 #include <switch2/memory/heap.h>
 #endif
+#elif defined(_WIN32)
+#include <windows.h>
 #else
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <map>
@@ -183,6 +188,35 @@ void zero_range(uint32_t addr, uint32_t size) {
     }
 }
 
+#elif defined(_WIN32)
+
+// Pages that are already committed keep their contents.
+void os_commit(uint32_t addr, uint32_t size) {
+    const uint64_t lo = std::max(addr, kAllocFloor), hi = uint64_t(addr) + size;
+    if (hi <= lo) return;
+    if (!VirtualAlloc(recomp_mem + lo, size_t(hi - lo), MEM_COMMIT, PAGE_READWRITE))  //-V773 part of the window mem_init reserved
+        fatal("cannot commit %llu KB of guest memory at 0x%08X (error %lu)", (unsigned long long)((hi - lo) >> 10),
+              uint32_t(lo), GetLastError());
+}
+
+// Swaps the committed pages for fresh zeroed ones. Like VirtualFree in the
+// guest, this covers every page the range touches. The pages stay accessible,
+// as on the other hosts: some game code reads memory it has just freed.
+void zero_range(uint32_t addr, uint32_t size) {
+    const uint64_t end = (uint64_t(addr) + size + kPage - 1) & ~uint64_t(kPage - 1);
+    for (uint64_t a = addr & ~(kPage - 1); a < end;) {
+        MEMORY_BASIC_INFORMATION info;
+        if (!VirtualQuery(recomp_mem + a, &info, sizeof info)) fatal("VirtualQuery failed (error %lu)", GetLastError());
+        const uint64_t region_end = uint64_t(static_cast<uint8_t*>(info.BaseAddress) - recomp_mem) + info.RegionSize;
+        const uint64_t next = std::min(region_end, end);
+        if (info.State == MEM_COMMIT) {
+            VirtualFree(recomp_mem + a, size_t(next - a), MEM_DECOMMIT);
+            os_commit(uint32_t(a), uint32_t(next - a));
+        }
+        a = next;
+    }
+}
+
 #else
 
 void os_commit(uint32_t, uint32_t) {}  // demand-zero mapping: nothing to do
@@ -259,6 +293,13 @@ bool mem_init() {
     }
     recomp_mem = static_cast<uint8_t*>(m);  // the low 64 KB are never committed
     g_code_alias = static_cast<uint8_t*>(alias);
+#elif defined(_WIN32)
+    void* m = VirtualAlloc(nullptr, kSpace, MEM_RESERVE, PAGE_READWRITE);
+    if (!m) {
+        log("mem_init: cannot reserve 4 GB of address space (error %lu)", GetLastError());
+        return false;
+    }
+    recomp_mem = static_cast<uint8_t*>(m);  // the low 64 KB are never committed
 #else
     void* m = mmap(nullptr, kSpace, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) {

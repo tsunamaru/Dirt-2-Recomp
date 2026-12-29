@@ -3,10 +3,9 @@
 // which Windows allows and the game's streaming code handles.
 #include "../debug_env.h"
 #include <dirent.h>
-#include <fcntl.h>
+#if !defined(_WIN32)
 #include <fnmatch.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#endif
 
 #include <cctype>
 #include <cerrno>
@@ -15,6 +14,7 @@
 #include <mutex>
 #include <vector>
 
+#include "../host_fs.h"
 #include "../shim.h"
 #include "update_timing.h"
 #include "../vfs.h"
@@ -66,7 +66,7 @@ void mkdirs(const std::string& dir) {
     struct stat st;
     if (dir.empty() || stat(dir.c_str(), &st) == 0) return;
     mkdirs(parent(dir));
-    ::mkdir(dir.c_str(), 0755);
+    host_mkdir(dir.c_str());
 }
 
 bool is_data_path(const std::string& host) { return vfs::is_data_path(host); }
@@ -119,7 +119,13 @@ uint32_t shim::open_file_ex(const std::string& win, uint32_t access, uint32_t di
     struct stat st;
     const bool existed = stat(host.c_str(), &st) == 0;
     if (existed && S_ISDIR(st.st_mode)) flags = O_RDONLY;  // FILE_FLAG_BACKUP_SEMANTICS directory handles
+#if defined(_WIN32)
+    // Binary: the CRT otherwise translates line endings and stops at Ctrl-Z.
+    const int fd = existed && S_ISDIR(st.st_mode) ? open_directory(host.c_str())
+                                                  : ::_open(host.c_str(), flags | _O_BINARY | _O_NOINHERIT, 0644);
+#else
     const int fd = ::open(host.c_str(), flags | O_CLOEXEC, 0644);
+#endif
     if (fd < 0) {
         set_last_error(errno_to_win(errno) == ERROR_FILE_NOT_FOUND && !existed && errno == ENOENT &&
                                stat(parent(host).c_str(), &st) != 0
@@ -179,8 +185,8 @@ uint32_t do_io(uint32_t h, uint32_t buf, uint32_t n, uint32_t done_out, uint32_t
     ssize_t r;
     if (ov) {
         const off_t off = off_t(rd32(ov + 8)) | (off_t(rd32(ov + 12)) << 32);
-#if defined(__SWITCH__)
-        // libnx has no pread/pwrite: seek there and back under the file's lock,
+#if defined(__SWITCH__) || defined(_WIN32)
+        // libnx and Windows have no pread/pwrite: seek there and back under the file's lock,
         // so the position the sequential path uses is kept.
         std::lock_guard lk(f->mu);
         const off_t pos = ::lseek(f->fd, 0, SEEK_CUR);
@@ -232,6 +238,10 @@ uint32_t do_io(uint32_t h, uint32_t buf, uint32_t n, uint32_t done_out, uint32_t
 #define ST_CTIME(st) (st).st_ctimespec
 #define ST_ATIME(st) (st).st_atimespec
 #define ST_MTIME(st) (st).st_mtimespec
+#elif defined(_WIN32)  // whole seconds; st_ctime is the creation time, which is what the game asks for
+#define ST_CTIME(st) timespec{(st).st_ctime, 0}
+#define ST_ATIME(st) timespec{(st).st_atime, 0}
+#define ST_MTIME(st) timespec{(st).st_mtime, 0}
 #else
 #define ST_CTIME(st) (st).st_ctim
 #define ST_ATIME(st) (st).st_atim
@@ -240,7 +250,29 @@ uint32_t do_io(uint32_t h, uint32_t buf, uint32_t n, uint32_t done_out, uint32_t
 
 // Windows wildcard match, ignoring case (newlib's fnmatch has no FNM_CASEFOLD).
 bool match_name(const std::string& pattern, const char* name) {
-#if defined(FNM_CASEFOLD)
+#if defined(_WIN32)
+    // No fnmatch: "*" and "?" only, backtracking to the last "*".
+    const auto same = [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+    };
+    const char *p = pattern.c_str(), *star = nullptr, *resume = nullptr;
+    for (const char* n = name; *n;) {
+        if (*p == '*') {
+            star = ++p;
+            resume = n;
+        } else if (*p && (*p == '?' || same(*p, *n))) {
+            ++p;
+            ++n;
+        } else if (star) {
+            p = star;
+            n = ++resume;
+        } else {
+            return false;
+        }
+    }
+    while (*p == '*') ++p;
+    return !*p;
+#elif defined(FNM_CASEFOLD)
     return fnmatch(pattern.c_str(), name, FNM_CASEFOLD) == 0;
 #else
     std::string p = pattern, n = name;
@@ -392,8 +424,9 @@ STDCALL(kernel32, GetFileInformationByHandle, 2) {
     wr32(d + 32, uint32_t(uint64_t(st.st_size) >> 32));
     wr32(d + 36, uint32_t(st.st_size));
     wr32(d + 40, 1);
-    wr32(d + 44, uint32_t(uint64_t(st.st_ino) >> 32));
-    wr32(d + 48, uint32_t(st.st_ino));
+    const uint64_t index = file_index(f->fd);
+    wr32(d + 44, uint32_t(index >> 32));
+    wr32(d + 48, uint32_t(index));
     return 1;
 }
 STDCALL(kernel32, GetStdHandle, 1) { return a[0]; }  // the STD_* values double as handles
@@ -423,7 +456,7 @@ static uint32_t make_dir(const std::string& win) {
     const std::string host = vfs::host_path(win);
     if (is_data_path(host)) mkdirs(parent(host));
     vfs::invalidate(parent(host));
-    if (::mkdir(host.c_str(), 0755) != 0) {
+    if (host_mkdir(host.c_str()) != 0) {
         set_last_error(errno == EEXIST ? ERROR_ALREADY_EXISTS : errno_to_win(errno));
         return 0;
     }

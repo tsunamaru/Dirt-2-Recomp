@@ -8,7 +8,9 @@
 #if defined(__SWITCH__)
 #include <switch.h>
 #endif
+#if !defined(_WIN32)
 #include <pthread.h>
+#endif
 #include <unistd.h>
 
 #include <atomic>
@@ -161,6 +163,8 @@ Window create_window(int width, int height, const char* title) {
         // deko3d presents to the native window itself (SDL_SWITCH_NATIVE_WINDOW, set in main).
         const SDL_WindowFlags api = 0;
 #endif
+#elif defined(SDL_PLATFORM_WINDOWS)
+        const SDL_WindowFlags api = 0;  // Direct3D presents to the HWND
 #else
         const SDL_WindowFlags api = renderer() == Renderer::DX11 ? SDL_WINDOW_METAL : SDL_WINDOW_VULKAN;
 #endif
@@ -177,6 +181,9 @@ Window create_window(int width, int height, const char* title) {
                              api | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
         if (!w) rt::log("SDL_CreateWindow failed: %s", SDL_GetError());
         if (w) touch::attach(w);
+#if defined(SDL_PLATFORM_WINDOWS)
+        if (w) apply_app_icon(w);
+#endif
         if (kSingleWindow && w) {
             g_shared_window = w;
             g_shared_refs = 1;
@@ -400,7 +407,7 @@ void watch_metalfx_setting(std::string path) {
 void* game_main(void*) {
 #if defined(__APPLE__)
     pthread_setname_np("game main");
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(_WIN32)  // Windows names it in start_host_thread
 #else
     pthread_setname_np(pthread_self(), "game main");
 #endif
@@ -439,8 +446,13 @@ void tee_stderr(const std::string& path) {
     // Allow capture snapshots through this same handle: HOS refuses a second
     // read handle while the log is open for writing.
     if (std::freopen(path.c_str(), "w+", stderr)) std::setvbuf(stderr, nullptr, _IOLBF, 0);
-    return;
-#endif
+#elif defined(SDL_PLATFORM_WINDOWS)
+    // No console either, for a windowed program. Unbuffered: the CRT has no line
+    // buffering, and a crash must keep everything before it.
+    std::error_code ec;
+    std::filesystem::rename(path, path.substr(0, path.size() - 4) + ".prev.log", ec);
+    if (std::freopen(path.c_str(), "w", stderr)) std::setvbuf(stderr, nullptr, _IONBF, 0);
+#else
     int fds[2];
     const int console = dup(STDERR_FILENO);
     // Keep the previous run's log: a crash is often only looked at after a relaunch.
@@ -458,6 +470,7 @@ void tee_stderr(const std::string& path) {
             std::fflush(file);
         }
     }).detach();
+#endif
 }
 
 constexpr uint32_t WM_CLOSE = 0x10, WM_ACTIVATEAPP = 0x1C, WM_ACTIVATE = 0x06;
@@ -505,6 +518,7 @@ void translate(const SDL_Event& e) {
     }
 }
 
+#if !defined(SDL_PLATFORM_WINDOWS)  // the system's Direct3D has its own shader cache
 // Pipeline warm-up (third_party/patches/dxvk/0003-pipeline-warmup.patch).
 // Without pipeline libraries on MoltenVK, DXVK compiles each new pipeline at
 // its first draw: a stutter. DXVK records every pipeline the game uses and
@@ -604,6 +618,7 @@ void setup_pipeline_warmup(const std::string& data) {
     if (platform::metalfx_supported()) setenv("DXMT_METALFX_SPATIAL_NATIVE", "1", 0);
     setenv("DXMT_PIPELINE_RECORD", dxmt_recorded.c_str(), 0);
 }
+#endif
 
 }  // namespace
 
@@ -733,14 +748,18 @@ int main(int argc, char** argv) {
             }
         }
 #else
-    // macOS without --game (the .app): "Dirt 2" next to the app, the folder chosen
-    // last time, or a folder picker; the choice is remembered.
+    // macOS (the .app) and Windows without --game: "Dirt 2" next to the app, the
+    // folder chosen last time, or a folder picker; the choice is remembered.
     if (dir.empty()) {
         namespace fs = std::filesystem;
         std::error_code ec;
+#if defined(SDL_PLATFORM_WINDOWS)
+        const std::string data_dir = vfs::data_dir();
+#else
         const std::string data_dir = std::getenv("DIRT2_DATA_DIR") ? std::getenv("DIRT2_DATA_DIR")
                                      : std::string(std::getenv("HOME") ? std::getenv("HOME") : ".") +
                                            "/Library/Application Support/Dirt2Recomp";
+#endif
         const std::string saved = data_dir + "/game_dir.txt";
         auto valid = [&](const std::string& d) { return !d.empty() && fs::exists(d + "/dirt2_game.exe", ec); };
         if (const char* b = SDL_GetBasePath()) {
@@ -788,17 +807,25 @@ int main(int argc, char** argv) {
     // DXVK native needs to know its window system. Its log and caches, and our
     // discovery log, go to the data directory: the process chdirs into the game
     // folder, which must stay untouched.
+#if !defined(SDL_PLATFORM_WINDOWS)
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
+#endif
     std::string data;
     {
+#if defined(SDL_PLATFORM_WINDOWS)
+        data = vfs::data_dir();
+#else
         if (const char* e = std::getenv("DIRT2_DATA_DIR")) data = e;
         else if (const char* h = std::getenv("HOME")) data = std::string(h) + "/Library/Application Support/Dirt2Recomp";
         else data = ".";
+#endif
         std::error_code ec;
         std::filesystem::create_directories(data, ec);
+#if !defined(SDL_PLATFORM_WINDOWS)
         setenv("DXVK_LOG_PATH", data.c_str(), 0);
         // Defaults to $HOME/.cache, which is not writable on iOS (HOME is the container root).
         setenv("DXVK_SHADER_CACHE_PATH", data.c_str(), 0);
+#endif
 #if defined(DIRT2_SWITCH_DXVK)
         const std::string mesa_cache = data + "/mesa-cache";
         std::filesystem::create_directories(mesa_cache, ec);
@@ -827,7 +854,9 @@ int main(int argc, char** argv) {
         // DIRT2_PROFILE=1, or a file named "profile" in the data folder (iOS has no environment).
         if (std::getenv("DIRT2_PROFILE") || std::filesystem::exists(data + "/profile")) rt::start_profiler();
 #endif
+#if !defined(SDL_PLATFORM_WINDOWS)
         setup_pipeline_warmup(data);
+#endif
     }
     // SDL's GameController (MFi) driver reports some pads (Backbone One) as
     // connected but never delivers their input. Without it, Xbox/PlayStation/
@@ -887,6 +916,9 @@ int main(int argc, char** argv) {
     std::string err;
     if (!rt::load_image(dir + "/dirt2_game.exe", err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
+#if defined(SDL_PLATFORM_WINDOWS)  // no console to show it
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DiRT 2", err.c_str(), nullptr);
+#endif
         return 1;
     }
     if (chdir(dir.c_str()) != 0) rt::log("warning: cannot chdir to %s", dir.c_str());
@@ -900,6 +932,9 @@ int main(int argc, char** argv) {
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
     switch_platform::start_dx11_startup_watchdog();
 #endif
+#if defined(SDL_PLATFORM_WINDOWS)
+    rt::start_host_thread("game main", game_main, nullptr, 256u << 20);
+#else
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     // Guest call depth nests host frames. Horizon commits the whole stack up front.
@@ -910,6 +945,7 @@ int main(int argc, char** argv) {
 #endif
     pthread_t th;
     pthread_create(&th, &attr, game_main, nullptr);
+#endif
 
     // Main thread: pump events (this also runs SDL_RunOnMainThread callbacks).
     while (!g_guest_done) {

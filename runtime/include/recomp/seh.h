@@ -35,6 +35,11 @@ void recomp_resume_at(uint32_t target);
 /* newlib maps _setjmp to sigsetjmp; Horizon has no signal mask to save anyway. */
 #define RECOMP_SETJMP(jb) setjmp(jb)
 #define RECOMP_LONGJMP(jb, v) longjmp(jb, v)
+#elif defined(_WIN32)
+/* No frame pointer: longjmp then restores the registers without an SEH unwind
+ * of the abandoned frames, as on every other host. */
+#define RECOMP_SETJMP(jb) _setjmp(jb, NULL)
+#define RECOMP_LONGJMP(jb, v) longjmp(jb, v)
 #elif defined(__APPLE__)
 #define RECOMP_SETJMP(jb) _setjmp(jb)
 #define RECOMP_LONGJMP(jb, v) _longjmp(jb, v)

@@ -1,4 +1,5 @@
-// Direct3D 9 bridge: the game's 32-bit COM calls -> DXVK's native d3d9.
+// Direct3D 9 bridge: the game's 32-bit COM calls -> DXVK's native d3d9, or the
+// system's own d3d9 on Windows.
 //
 // Every host object handed to the game is represented by a small proxy in
 // guest memory whose vtable entries are dispatch thunks into this file. A
@@ -113,8 +114,11 @@ template <>
 struct custom_arg<D3DPRESENT_PARAMETERS> : std::true_type {};
 template <>
 struct custom_arg<D3DDEVICE_CREATION_PARAMETERS> : std::true_type {};
+template <>
+struct custom_arg<D3DADAPTER_IDENTIFIER9> : std::true_type {};
 
-// D3DPRESENT_PARAMETERS: 14 dwords in the guest, hDeviceWindow is a guest HWND.
+// D3DPRESENT_PARAMETERS: 14 dwords in the guest, hDeviceWindow is a guest HWND
+// (left to the caller).
 void pp_in(uint32_t g, D3DPRESENT_PARAMETERS& p) {
     p.BackBufferWidth = rd32(g + 0);
     p.BackBufferHeight = rd32(g + 4);
@@ -123,7 +127,6 @@ void pp_in(uint32_t g, D3DPRESENT_PARAMETERS& p) {
     p.MultiSampleType = D3DMULTISAMPLE_TYPE(rd32(g + 16));
     p.MultiSampleQuality = rd32(g + 20);
     p.SwapEffect = D3DSWAPEFFECT(rd32(g + 24));
-    p.hDeviceWindow = HWND(host_window(rd32(g + 28)));
     p.Windowed = BOOL(rd32(g + 32));
     p.EnableAutoDepthStencil = BOOL(rd32(g + 36));
     p.AutoDepthStencilFormat = D3DFORMAT(rd32(g + 40));
@@ -151,17 +154,17 @@ void pp_out(uint32_t g, const D3DPRESENT_PARAMETERS& p, uint32_t guest_hwnd) {
 // Exclusive fullscreen becomes a windowed swapchain on a borderless desktop-
 // fullscreen window; the game still sees the parameters it asked for.
 // DIRT2_WINDOWED=1 keeps a normal window sized to the back buffer instead.
-void present_window(const D3DPRESENT_PARAMETERS& p, bool fullscreen) {
-    if (!p.hDeviceWindow) return;
+void present_window(const D3DPRESENT_PARAMETERS& p, platform::Window window, bool fullscreen) {
+    if (!window) return;
     static const bool force_windowed = std::getenv("DIRT2_WINDOWED") != nullptr;
     if (fullscreen && !force_windowed) {
-        platform::set_fullscreen(p.hDeviceWindow, true);
+        platform::set_fullscreen(window, true);
     } else {
-        platform::set_fullscreen(p.hDeviceWindow, false);
+        platform::set_fullscreen(window, false);
         if (p.BackBufferWidth && p.BackBufferHeight)
-            platform::set_window_size(p.hDeviceWindow, int(p.BackBufferWidth), int(p.BackBufferHeight));
+            platform::set_window_size(window, int(p.BackBufferWidth), int(p.BackBufferHeight));
     }
-    platform::show_window(p.hDeviceWindow, true);
+    platform::show_window(window, true);
 }
 
 template <>
@@ -170,12 +173,15 @@ struct Arg<D3DPRESENT_PARAMETERS*> {
     uint32_t s;
     D3DPRESENT_PARAMETERS v{};
     uint32_t hwnd = 0;
+    platform::Window window = nullptr;
     BOOL windowed = TRUE;
     UINT refresh = 0;
     D3DPRESENT_PARAMETERS* get() {
         if (!s) return nullptr;
         hwnd = rd32(s + 28);
         pp_in(s, v);
+        window = host_window(hwnd);
+        v.hDeviceWindow = device_hwnd(window);
         windowed = v.Windowed;
         refresh = v.FullScreen_RefreshRateInHz;
         if (!windowed) {
@@ -184,10 +190,13 @@ struct Arg<D3DPRESENT_PARAMETERS*> {
         }
         return &v;
     }
-    void apply_window(HWND fallback) {
+    void apply_window(platform::Window fallback) {
         if (!s) return;
-        if (!v.hDeviceWindow) v.hDeviceWindow = fallback;
-        present_window(v, !windowed);
+        if (!window) {
+            window = fallback;
+            v.hDeviceWindow = device_hwnd(window);
+        }
+        present_window(v, window, !windowed);
     }
     void done() {
         if (!s) return;
@@ -209,6 +218,21 @@ struct Arg<D3DDEVICE_CREATION_PARAMETERS*> {
         wr32(s + 4, uint32_t(v.DeviceType));
         wr32(s + 8, 0x00010010);  // the game's main window
         wr32(s + 12, v.BehaviorFlags);
+    }
+};
+
+// Packed to 4 bytes for x86 only: the host's struct has tail padding, which
+// Windows' d3d9 writes as well, over whatever follows the game's.
+template <>
+struct Arg<D3DADAPTER_IDENTIFIER9*> {  //-V730 always made as Arg{slot}
+    static constexpr bool unsafe = false;
+    static constexpr size_t kGuestSize = offsetof(D3DADAPTER_IDENTIFIER9, WHQLLevel) + sizeof(DWORD);
+    static_assert(kGuestSize == 1100);
+    uint32_t s;
+    D3DADAPTER_IDENTIFIER9 v{};
+    D3DADAPTER_IDENTIFIER9* get() { return s ? &v : nullptr; }
+    void done() {
+        if (s) std::memcpy(rt::host_ptr(s), &v, kGuestSize);
     }
 };
 
@@ -304,9 +328,10 @@ void d3d_create_device(X86* c) {
     auto* self = static_cast<IDirect3D9*>(to_host(a[0]));
     Arg<D3DPRESENT_PARAMETERS*> pp{a[5]};
     IDirect3DDevice9* dev = nullptr;
-    HWND focus = HWND(host_window(a[3]));
+    const platform::Window focus_window = host_window(a[3]);
+    const HWND focus = device_hwnd(focus_window);
     D3DPRESENT_PARAMETERS* p = pp.get();
-    pp.apply_window(focus);
+    pp.apply_window(focus_window);
     rt::log("d3d9: CreateDevice %ux%u fmt %u fullscreen %d flags 0x%X backbuffers %u swap %u interval 0x%X ms %u",
             p ? p->BackBufferWidth : 0, p ? p->BackBufferHeight : 0, p ? p->BackBufferFormat : 0, pp.windowed ? 0 : 1,
             a[4], p ? p->BackBufferCount : 0, p ? p->SwapEffect : 0, p ? p->PresentationInterval : 0,
@@ -332,7 +357,7 @@ void dev_reset(X86* c) {
     auto* self = static_cast<IDirect3DDevice9*>(to_host(a[0]));
     Arg<D3DPRESENT_PARAMETERS*> pp{a[1]};
     D3DPRESENT_PARAMETERS* p = pp.get();
-    pp.apply_window(HWND(host_window(0)));
+    pp.apply_window(host_window(0));
     const HRESULT hr = self ? self->Reset(p) : D3DERR_INVALIDCALL;
     pp.done();
     rt::log("d3d9: Reset %ux%u -> 0x%08X", p ? p->BackBufferWidth : 0, p ? p->BackBufferHeight : 0, uint32_t(hr));

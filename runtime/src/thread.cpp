@@ -1,16 +1,22 @@
 // Guest threads: each host thread owns an X86 context, a guest stack, a TEB
 // and a copy of the image's static TLS block.
+#if defined(_WIN32)
+#include <windows.h>
+#include <process.h>
+#else
 #include <pthread.h>
+#endif
 #include <cstdio>
-#include <setjmp.h>
 
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 
 #include "recomp/host.h"
+#include "recomp/seh.h"
 
 namespace rt {
 
@@ -19,7 +25,9 @@ struct Thread {
     uint32_t id = 0;
     uint32_t teb = 0, stack_base = 0, stack_size = 0;
     uint32_t entry = 0, param = 0;
+#if !defined(_WIN32)
     pthread_t host{};
+#endif
     std::function<void(uint32_t)> on_exit;
     // CREATE_SUSPENDED gate.
     std::mutex gate_mu;
@@ -94,6 +102,27 @@ Thread* make_thread(uint32_t stack_size) {
     return t;
 }
 
+#if defined(_WIN32)
+void name_thread(const char* name) {
+    wchar_t wide[64];
+    std::swprintf(wide, sizeof wide / sizeof *wide, L"%hs", name);
+    SetThreadDescription(GetCurrentThread(), wide);
+}
+
+struct HostThread {
+    const char* name;
+    void* (*fn)(void*);
+    void* arg;
+};
+unsigned __stdcall host_thread_main(void* start) {
+    const std::unique_ptr<HostThread> t(static_cast<HostThread*>(start));
+    name_thread(t->name);
+    install_crash_handler();  // reserves stack for reporting an overflow, per thread
+    t->fn(t->arg);
+    return 0;
+}
+#endif
+
 void* thread_main(void* arg) {
     auto* t = static_cast<Thread*>(arg);
     t_cur = t;
@@ -106,6 +135,8 @@ void* thread_main(void* arg) {
         std::snprintf(name, sizeof name, "guest %08X", t->entry);
 #if defined(__APPLE__)
         pthread_setname_np(name);
+#elif defined(_WIN32)
+        name_thread(name);
 #elif defined(__SWITCH__)
         (void)name;  // newlib only declares pthread_setname_np for _GNU_SOURCE; not worth it here
 #else
@@ -116,7 +147,7 @@ void* thread_main(void* arg) {
         std::unique_lock lk(t->gate_mu);
         t->gate_cv.wait(lk, [&] { return t->suspend_count <= 0; });
     }
-    if (setjmp(t->exit_jmp) == 0) t->exit_code = invoke(&t->cpu, t->entry, {t->param}, true);
+    if (RECOMP_SETJMP(t->exit_jmp) == 0) t->exit_code = invoke(&t->cpu, t->entry, {t->param}, true);
     if (t->on_exit) t->on_exit(t->exit_code);
 #if defined(__SWITCH__) && !defined(DIRT2_SWITCH_RELEASE)
     profile_unregister_thread();
@@ -140,6 +171,17 @@ X86* create_main_thread() {
     return &t->cpu;
 }
 
+#if defined(_WIN32)
+void start_host_thread(const char* name, void* (*fn)(void*), void* arg, size_t stack_size) {
+    auto start = std::make_unique<HostThread>(HostThread{name, fn, arg});
+    const uintptr_t thread = _beginthreadex(nullptr, unsigned(stack_size), host_thread_main, start.get(),
+                                            STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!thread) fatal("_beginthreadex failed (errno %d)", errno);
+    start.release();  // the thread owns it
+    CloseHandle(reinterpret_cast<HANDLE>(thread));
+}
+#endif
+
 uint32_t start_thread(uint32_t entry, uint32_t param, uint32_t stack_size, bool suspended,
                       std::function<void(uint32_t)> on_exit) {
     Thread* t = make_thread(stack_size);
@@ -147,11 +189,15 @@ uint32_t start_thread(uint32_t entry, uint32_t param, uint32_t stack_size, bool 
     t->param = param;
     t->on_exit = std::move(on_exit);
     t->suspend_count = suspended ? 1 : 0;
+#if defined(_WIN32)
+    start_host_thread("guest", thread_main, t, kHostStack);  // thread_main names it more precisely
+#else
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, kHostStack);
     if (pthread_create(&t->host, &attr, thread_main, t) != 0) fatal("pthread_create failed");
     pthread_attr_destroy(&attr);
+#endif
     return t->id;
 }
 
@@ -176,7 +222,7 @@ void exit_current_thread(uint32_t code) {
         std::exit(int(code));
     }
     t->exit_code = code;
-    longjmp(t->exit_jmp, 1);
+    RECOMP_LONGJMP(t->exit_jmp, 1);
 }
 
 }  // namespace rt

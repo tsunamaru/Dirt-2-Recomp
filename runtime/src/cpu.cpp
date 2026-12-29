@@ -11,6 +11,9 @@
 #include <unistd.h>
 #if defined(__SWITCH__)
 #include <switch.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#include "win_backtrace.h"
 #else
 #if !defined(__ANDROID__)
 #include <execinfo.h>
@@ -28,13 +31,29 @@ namespace rt {
 namespace {
 
 // Host backtrace to stderr (none on Horizon: crashes go through libnx's exception hook).
-void host_backtrace(int depth) {
+// context: the CONTEXT of a Windows exception, to trace the code that raised it.
+void host_backtrace(int depth, [[maybe_unused]] const void* context = nullptr) {
 #if defined(__SWITCH__) || defined(__ANDROID__)
     (void)depth;
+#elif defined(_WIN32)
+    void* frames[48];
+    win::print(frames, win::capture(frames, std::min(depth, 48), context));
 #else
     void* frames[48];
     const int n = backtrace(frames, std::min(depth, 48));
     backtrace_symbols_fd(frames, n, 2);
+#endif
+}
+
+// Whether a report may read this guest dword. Only Windows faults on pages the
+// guest never committed; elsewhere they read as zero.
+bool readable([[maybe_unused]] uint32_t a) {
+#if defined(_WIN32)
+    MEMORY_BASIC_INFORMATION info;
+    return a <= 0xFFFFFFFC && VirtualQuery(host_ptr(a), &info, sizeof info) && info.State == MEM_COMMIT &&
+           VirtualQuery(host_ptr(a + 3), &info, sizeof info) && info.State == MEM_COMMIT;
+#else
+    return true;
 #endif
 }
 
@@ -90,7 +109,7 @@ void fatal(const char* fmt, ...) {
     va_end(ap);
     if (X86* c = current_cpu())
         std::fprintf(stderr, "  eax=%08X ecx=%08X edx=%08X ebx=%08X esp=%08X ebp=%08X esi=%08X edi=%08X [esp]=%08X\n",
-                     c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi, c->edi, c->esp ? rd32(c->esp) : 0);
+                     c->eax, c->ecx, c->edx, c->ebx, c->esp, c->ebp, c->esi, c->edi, c->esp && readable(c->esp) ? rd32(c->esp) : 0);
     if (X86* c = current_cpu()) {
         // Memory around the general registers that look like guest pointers.
         const uint32_t regs[] = {c->eax, c->ecx, c->edx, c->ebx, c->esi, c->edi, c->ebp};
@@ -99,13 +118,14 @@ void fatal(const char* fmt, ...) {
             const uint32_t r = regs[i];
             if (r < 0x10000 || r >= 0x80000000u) continue;
             std::fprintf(stderr, "  [%s=%08X]:", names[i], r);
-            for (int k = 0; k < 8; ++k) std::fprintf(stderr, " %08X", rd32(r + 4 * k));
+            for (int k = 0; k < 8 && readable(r + 4 * k); ++k) std::fprintf(stderr, " %08X", rd32(r + 4 * k));
             std::fprintf(stderr, "\n");
         }
     }
     if (X86* c = current_cpu(); c && c->esp > 0x10000) {
         std::fprintf(stderr, "  stack:");
-        for (int k = 0; k < 24; ++k) std::fprintf(stderr, "%s%08X", k % 8 ? " " : "\n    ", rd32(c->esp + 4 * k));
+        for (int k = 0; k < 24 && readable(c->esp + 4 * k); ++k)
+            std::fprintf(stderr, "%s%08X", k % 8 ? " " : "\n    ", rd32(c->esp + 4 * k));
         std::fprintf(stderr, "\n");
     }
     host_backtrace(32);
@@ -120,7 +140,7 @@ void fatal(const char* fmt, ...) {
 
 namespace {
 
-void report_crash(const char* what, uintptr_t fault) {
+void report_crash(const char* what, uintptr_t fault, const void* context = nullptr) {
     const uintptr_t base = reinterpret_cast<uintptr_t>(recomp_mem);
     std::fprintf(stderr, "[rt] CRASH (thread %u): %s at host %p", current_thread_id(), what, reinterpret_cast<void*>(fault));
     if (fault >= base && fault - base < (1ull << 32)) std::fprintf(stderr, " (guest 0x%08X)", uint32_t(fault - base));
@@ -131,17 +151,32 @@ void report_crash(const char* what, uintptr_t fault) {
     // The guest stack: return addresses on it name the game functions involved.
     if (X86* c = current_cpu(); c && c->esp > 0x10000 && c->esp < 0x7FFF0000) {
         std::fprintf(stderr, "  stack:");
-        for (int k = 0; k < 32; ++k) std::fprintf(stderr, "%s%08X", k % 8 ? " " : "\n    ", rd32(c->esp + 4 * k));
+        for (int k = 0; k < 32 && readable(c->esp + 4 * k); ++k)
+            std::fprintf(stderr, "%s%08X", k % 8 ? " " : "\n    ", rd32(c->esp + 4 * k));
         std::fprintf(stderr, "\n");
     }
-    host_backtrace(48);
+    host_backtrace(48, context);
 #if !defined(DIRT2_SWITCH_RELEASE)
     dump_watch();
 #endif
     std::fflush(stderr);
 }
 
-#if !defined(__SWITCH__)
+#if defined(_WIN32)
+LONG WINAPI crash_filter(EXCEPTION_POINTERS* e) {
+    const EXCEPTION_RECORD& r = *e->ExceptionRecord;
+    const bool access = r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2;
+    const char* kind = "";
+    if (access) kind = r.ExceptionInformation[0] == 1 ? " writing" : r.ExceptionInformation[0] == 8 ? " executing" : " reading";
+    char what[48];
+    std::snprintf(what, sizeof what, "exception %08lX%s", r.ExceptionCode, kind);
+    report_crash(what, access ? r.ExceptionInformation[1] : reinterpret_cast<uintptr_t>(r.ExceptionAddress),
+                 e->ContextRecord);
+    Sleep(300);  // as in fatal(): let a stderr tee write the report
+    TerminateProcess(GetCurrentProcess(), r.ExceptionCode);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#elif !defined(__SWITCH__)
 void crash_handler(int sig, siginfo_t* info, void*) {
     char what[32];
     std::snprintf(what, sizeof what, "signal %d", sig);
@@ -180,7 +215,14 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
 namespace rt {
 
 void install_crash_handler() {
-#if !defined(__SWITCH__) && !defined(__ANDROID__)  // Android keeps its native tombstone handler.
+#if defined(_WIN32)
+    SetUnhandledExceptionFilter(crash_filter);
+    // Stack kept free for the filter after an overflow (this thread only).
+    ULONG reserve = 64 << 10;
+    SetThreadStackGuarantee(&reserve);
+    // fatal() has already reported: end without the error-reporting dialog.
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#elif !defined(__SWITCH__) && !defined(__ANDROID__)  // Android keeps its native tombstone handler.
     static char altstack[1 << 16];
     stack_t ss{};
     ss.ss_sp = altstack;

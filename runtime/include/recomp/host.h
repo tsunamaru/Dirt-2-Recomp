@@ -56,6 +56,11 @@ uint32_t start_thread(uint32_t entry, uint32_t param, uint32_t stack_size, bool 
 // Decrements the suspend count; returns the previous count or -1.
 int resume_thread(uint32_t id);
 [[noreturn]] void exit_current_thread(uint32_t code);
+#if defined(_WIN32)
+// Starts a detached host thread for guest code. Its stack is only reserved;
+// pthread_create (winpthreads) would commit all of it up front.
+void start_host_thread(const char* name, void* (*fn)(void*), void* arg, size_t stack_size);
+#endif
 
 // ---- dispatch (dispatch.cpp) ----
 recomp_fn lookup(uint32_t addr);

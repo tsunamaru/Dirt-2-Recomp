@@ -24,8 +24,9 @@ void drawable_size(Window w, int* width, int* height);
 void set_fullscreen(Window w, bool fullscreen);
 
 // Which of the game's renderers runs: DX9 (DXVK on MoltenVK) or DX11 (DXMT on
-// Metal). DIRT2_RENDERER=dx9|dx11. DX11 by default on macOS and iOS when DXMT is
-// built (DIRT2_DEFAULT_DX11), DX9 otherwise.
+// Metal); on Windows, the system's own D3D9 or D3D11. DIRT2_RENDERER=dx9|dx11.
+// DX11 by default on macOS and iOS when DXMT is built, and on Windows
+// (DIRT2_DEFAULT_DX11), DX9 otherwise.
 enum class Renderer { DX9, DX11 };
 Renderer renderer();
 // The CAMetalLayer of a window's Metal view, created on first use (DX11 path:
@@ -75,8 +76,8 @@ bool metalfx_supported();
 bool metalfx_enabled();
 void set_metalfx_enabled(bool on);
 
-// macOS: a native folder picker (main thread, before the game starts); false
-// when cancelled, or on iOS.
+// macOS and Windows: a native folder picker (main thread, before the game
+// starts); false when cancelled, or on iOS.
 bool choose_folder(const std::string& title, std::string& path);
 
 // Asks the user to pick one of two options in a native dialog; returns 0 or 1.
@@ -84,7 +85,14 @@ bool choose_folder(const std::string& title, std::string& path);
 int choose(const std::string& title, const std::string& message, const std::string& first, const std::string& second);
 
 // Uses the image at path (e.g. the game's dirt2.ico) as the application icon
-// where the platform takes it from the process (macOS without a bundle).
+// where the platform takes it from the process (macOS without a bundle, Windows).
 void set_app_icon(const std::string& path);
+
+#if defined(_WIN32)
+// The HWND of a window, which Direct3D presents to.
+void* native_window(Window w);
+// Gives a new window the icon set by set_app_icon.
+void apply_app_icon(Window w);
+#endif
 
 }  // namespace platform

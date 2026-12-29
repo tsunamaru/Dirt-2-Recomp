@@ -1,3 +1,21 @@
+## Windows x86_64 port: playable on the system's Direct3D (2026-12-28)
+
+LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
+`platform/windows/toolchain.cmake`). Build, run and pitfalls: docs/WINDOWS.md.
+
+- Runtime: guest memory, threads, SEH frames, crash reports, file access
+  (`tests/windows`). Host: `sdl_main.cpp`, `platform/windows/services.cpp`.
+- D3D11 (default) and D3D9 bridges call the system's own DLLs; no DXVK.
+- Checked by scripted runs (`DIRT2_INPUT_SCRIPT`): title, new profile, save and
+  reload, career hub, and a Battersea race in 1080p on an RTX 3090 Ti: 100-150 fps
+  on D3D11, 50-110 on D3D9. `DIRT2_D3D9_TESTS`: 46 of 46 pass on its driver.
+- Found on the way: x64 `D3DADAPTER_IDENTIFIER9` is 4 bytes longer than the
+  game's, and the system writes them, unlike DXVK.
+- C/C++ changes are linted with PVS-Studio (`//-V` comments give the reason).
+- User play test: sound works, the intro Battersea race finished without major
+  issues; some minor ones to follow.
+- Not checked yet: a full career session, wheels, online features, other PCs.
+
 ## Switch 2 CPU clock build installed (2026-11-16)
 
 Installed `/switch/dirt2/Dirt2.nro` on `192.168.211.39:5000` with the automatic

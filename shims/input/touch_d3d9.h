@@ -11,7 +11,7 @@ inline void draw_d3d9(IDirect3DDevice9* device, IDirect3DSurface9* target) {
     IDirect3DSurface9* oldTargets[4]{}; IDirect3DSurface9* oldDepth=nullptr;
     D3DCAPS9 caps{};
     if(FAILED(device->GetDeviceCaps(&caps))) { saved->Release(); return; }
-    const UINT targetCount=std::min(4u,caps.NumSimultaneousRTs);
+    const UINT targetCount=std::min<UINT>(4,caps.NumSimultaneousRTs);
     for(UINT i=0;i<targetCount;++i) device->GetRenderTarget(i,&oldTargets[i]);
     device->GetDepthStencilSurface(&oldDepth);
     struct V { float x,y,z,w; uint32_t color; };

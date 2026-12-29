@@ -77,9 +77,10 @@ struct Suite {
             {0,0,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
             {0,16,D3DDECLTYPE_FLOAT2,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_TEXCOORD,0}, D3DDECL_END()};
         check(d->CreateVertexDeclaration(elements,&decl.p),"CreateDeclaration");
-        check(d->CreateVertexShader(kShader2,&vs.p),"CreateVS");
-        check(d->CreatePixelShader(kShader4,&solid.p),"CreateSolidPS");
-        check(d->CreatePixelShader(kShader6,&textured.p),"CreateTexturePS");
+        const auto code = [](const uint32_t* words) { return reinterpret_cast<const DWORD*>(words); };
+        check(d->CreateVertexShader(code(kShader2),&vs.p),"CreateVS");
+        check(d->CreatePixelShader(code(kShader4),&solid.p),"CreateSolidPS");
+        check(d->CreatePixelShader(code(kShader6),&textured.p),"CreateTexturePS");
     }
     void rs(D3DRENDERSTATETYPE state, DWORD value) { check(d->SetRenderState(state,value),"SetRenderState"); }
     void ss(D3DSAMPLERSTATETYPE state, DWORD value) { check(d->SetSamplerState(0,state,value),"SetSamplerState"); }

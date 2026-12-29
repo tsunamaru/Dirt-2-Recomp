@@ -16,6 +16,33 @@
 
 #include "recomp/host.h"
 
+#if defined(_WIN32)
+// The Direct3D bridges include windows.h: its error macros hold the same values
+// as the enum below, and its CDECL is unrelated to the one here.
+#undef CDECL
+#undef ERROR_SUCCESS
+#undef ERROR_FILE_NOT_FOUND
+#undef ERROR_PATH_NOT_FOUND
+#undef ERROR_ACCESS_DENIED
+#undef ERROR_INVALID_HANDLE
+#undef ERROR_NOT_ENOUGH_MEMORY
+#undef ERROR_NO_MORE_FILES
+#undef ERROR_HANDLE_EOF
+#undef ERROR_NOT_SUPPORTED
+#undef ERROR_FILE_EXISTS
+#undef ERROR_INVALID_PARAMETER
+#undef ERROR_INSUFFICIENT_BUFFER
+#undef ERROR_MOD_NOT_FOUND
+#undef ERROR_PROC_NOT_FOUND
+#undef ERROR_ALREADY_EXISTS
+#undef ERROR_ENVVAR_NOT_FOUND
+#undef ERROR_MORE_DATA
+#undef ERROR_NO_MORE_ITEMS
+#undef ERROR_IO_PENDING
+#undef ERROR_CANCELLED
+#undef ERROR_CALL_NOT_IMPLEMENTED
+#endif
+
 namespace shim {
 
 struct Args {

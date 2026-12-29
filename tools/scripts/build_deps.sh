@@ -2,6 +2,8 @@
 # Builds the third-party libraries from pinned sources as static libraries, the
 # same way for every platform (arm64): macos, iphoneos (device), iphonesimulator,
 # switch (Nintendo Switch homebrew: devkitA64 + libnx, DEVKITPRO, default /opt/devkitpro).
+# windows-x64 is the exception to arm64: run it in Git Bash, with GNU make and the
+# compilers platform/windows/toolchain.cmake finds (docs/WINDOWS.md).
 #   SDL3, OpenAL Soft, libogg, libvorbis, and FFmpeg cut down to Bink.
 # On switch SDL3 is built from a copy with third_party/patches/sdl3 applied (the
 # devkitPro SDL3 Switch port, see third_party/patches/README.md).
@@ -17,6 +19,8 @@ SRC=$ROOT/build/deps/src
 MIN_IOS=16.0
 MIN_MACOS=12.0
 SDKS=${*:-macos iphoneos iphonesimulator}
+# Windows: clang, CMake and make are native programs and need drive-letter paths.
+case " $SDKS " in *" windows-x64 "*) ROOT=$(pwd -W) SRC=$ROOT/build/deps/src ;; esac
 JOBS=${DIRT2_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 
 SDL_VER=3.4.18
@@ -75,6 +79,9 @@ for SDK in $SDKS; do
             # C++20 module scan emits one OpenAL source twice, so no modules.
             OPENAL_ARGS=(-DALSOFT_BACKEND_SDL3=ON -DALSOFT_REQUIRE_SDL3=ON -DALSOFT_RTKIT=OFF -DALSOFT_BACKEND_WAVE=OFF
                 -DALSOFT_ENABLE_MODULES=OFF) ;;
+        windows-x64) XSDK=
+            PLATFORM_ARGS=(-DCMAKE_TOOLCHAIN_FILE="$ROOT/platform/windows/toolchain.cmake")
+            OPENAL_ARGS=(-DALSOFT_ENABLE_MODULES=OFF) ;;
         *) echo "unknown platform $SDK" >&2; exit 1 ;;
     esac
     if [ -n "$XSDK" ]; then
@@ -82,6 +89,8 @@ for SDK in $SDKS; do
         PLATFORM_ARGS+=(-DCMAKE_OSX_SYSROOT="$SYSROOT" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_FIND_FRAMEWORK=LAST)
         # Only this platform's own libraries are visible to configure steps: nothing
         # from the host (Homebrew, /usr/local) may leak in.
+        export PKG_CONFIG_LIBDIR=$PREFIX/lib/pkgconfig PKG_CONFIG_PATH=
+    elif [ "$SDK" = windows-x64 ]; then
         export PKG_CONFIG_LIBDIR=$PREFIX/lib/pkgconfig PKG_CONFIG_PATH=
     else
         # libnx's portlibs (EGL, Mesa's GL, zlib) are the platform's SDK here.
@@ -125,7 +134,23 @@ for SDK in $SDKS; do
     if [ ! -f "$BLD/ffmpeg.done" ]; then
         echo "== ffmpeg ($SDK)"
         rm -rf "$BLD/ffmpeg" && mkdir -p "$BLD/ffmpeg"
-        if [ -n "$XSDK" ]; then
+        FF_ARCH=aarch64 FF_SRC=$SRC/ffmpeg-$FFMPEG_VER
+        if [ "$SDK" = windows-x64 ]; then
+            # The same compiler and sysroot as the CMake builds above. By name, from
+            # PATH: configure cannot take a compiler path with spaces.
+            cached() { sed -n "s/^$1:[A-Z]*=//p" "$BLD/sdl3/CMakeCache.txt"; }
+            PATH="$(cygpath -u "$(dirname "$(cached DIRT2_CLANG)")"):$PATH"
+            FF_CC="clang --target=x86_64-w64-mingw32 --sysroot=$(cached DIRT2_MINGW_ROOT)"
+            FF_ARCH=x86_64
+            export TMPDIR=$BLD  # configure would lose the backslashes in Windows' own
+            # configure turns any other source path into a /c/... one, which make cannot read.
+            cp -R "$FF_SRC" "$BLD/ffmpeg/src"
+            FF_SRC=src
+            # No x86asm: Bink's scalar code is fast enough, and it would need nasm.
+            FF_TARGET=(--target-os=mingw32 --cc="$FF_CC" --ar=llvm-ar --ranlib=llvm-ranlib --nm=llvm-nm
+                --extra-ldflags="-fuse-ld=lld -static" --host-cc="$FF_CC" --host-ldflags="-fuse-ld=lld -static"
+                --disable-x86asm)
+        elif [ -n "$XSDK" ]; then
             FF_TARGET=(--target-os=darwin --cc="xcrun --sdk $XSDK clang" --sysroot="$SYSROOT"
                 --extra-cflags="-target $TRIPLE" --extra-ldflags="-target $TRIPLE")
         else
@@ -140,8 +165,8 @@ for SDK in $SDKS; do
                 --extra-cflags="$NX_DEFINE $NX_ARCH -ftls-model=local-exec -isystem $NX_ROOT/include"
                 --extra-ldflags="-specs=$NX_ROOT/switch.specs $NX_ARCH -L$NX_ROOT/lib" --extra-libs="-lnx")
         fi
-        (cd "$BLD/ffmpeg" && "$SRC/ffmpeg-$FFMPEG_VER/configure" --prefix="$PREFIX" \
-            --enable-cross-compile --arch=aarch64 "${FF_TARGET[@]}" \
+        (cd "$BLD/ffmpeg" && "$FF_SRC/configure" --prefix="$PREFIX" \
+            --enable-cross-compile --arch=$FF_ARCH "${FF_TARGET[@]}" \
             --enable-static --disable-shared --enable-pic --disable-debug --disable-autodetect \
             --disable-programs --disable-doc --disable-everything --disable-network \
             --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \

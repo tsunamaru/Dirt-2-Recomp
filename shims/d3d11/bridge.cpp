@@ -1,5 +1,6 @@
 // Direct3D 11 / DXGI bridge: the game's 32-bit COM calls -> DXMT (native,
-// libdxmt-native) on Metal. The DX11 renderer runs with DIRT2_RENDERER=dx11.
+// libdxmt-native) on Metal, DXVK on Switch and Android, the system's own D3D11 on
+// Windows. The DX11 renderer runs with DIRT2_RENDERER=dx11.
 //
 // The generic machinery (proxies, Arg<>, interface arrays, IID outs) is
 // shims/com/bridge_core.h; vtables.inc is generated from DXMT's own headers
@@ -56,9 +57,18 @@ extern "C" uint32_t dirt2D3D11GetPerfStats(ID3D11Device*, uint64_t*, uint32_t);
 namespace shim::d3d11 { void preload_switch_shaders(ID3D11Device*, IDXGISwapChain*); }
 #endif
 
+#if !defined(DIRT2_D3D11_DXVK) && !defined(_WIN32)
+#define DIRT2_D3D11_DXMT
+#endif
+// The renderers that report the display's real modes: the game is offered
+// platform::display_modes() (its render scales) instead, on a window we size.
+#if (defined(DIRT2_D3D11_DXVK) && (defined(__SWITCH__) || defined(__ANDROID__))) || defined(_WIN32)
+#define DIRT2_D3D11_RENDER_MODES
+#endif
+
 // dxmt/0005-metalfx-native-target.patch: MetalFX upscales the back buffer to
 // this size (the window's drawable) while enabled and larger.
-#ifndef DIRT2_D3D11_DXVK
+#ifdef DIRT2_D3D11_DXMT
 extern "C" void dxmt_set_spatial_upscale(int enabled, uint32_t width, uint32_t height);
 #endif
 
@@ -161,10 +171,10 @@ bool prepare_swap_chain(uint32_t gdesc, DXGI_SWAP_CHAIN_DESC& d, SwapInfo& info)
             platform::set_window_size(info.window, int(d.BufferDesc.Width), int(d.BufferDesc.Height));
     }
     platform::show_window(info.window, true);
-#ifdef DIRT2_D3D11_DXVK
-    d.OutputWindow = reinterpret_cast<HWND>(info.window);
-#else
+#ifdef DIRT2_D3D11_DXMT
     d.OutputWindow = HWND(platform::metal_layer(info.window));
+#else
+    d.OutputWindow = device_hwnd(info.window);
 #endif
     if (!d.OutputWindow) return false;
     // 0 means the window's size; DXMT's native (headless) build would use 1024x1024.
@@ -177,6 +187,17 @@ bool prepare_swap_chain(uint32_t gdesc, DXGI_SWAP_CHAIN_DESC& d, SwapInfo& info)
     rt::log("d3d11: swap chain %ux%u format %u, %u buffers, %s", d.BufferDesc.Width, d.BufferDesc.Height,
             uint32_t(d.BufferDesc.Format), d.BufferCount, info.fullscreen ? "fullscreen" : "windowed");
     return true;
+}
+
+// DXGI watches the window by default, and Alt+Enter would then switch the swap
+// chain to exclusive fullscreen. The window is ours to manage.
+void own_window([[maybe_unused]] IDXGISwapChain* swap, [[maybe_unused]] HWND window) {
+#if defined(_WIN32)
+    IDXGIFactory* factory = nullptr;
+    if (!swap || FAILED(swap->GetParent(__uuidof(IDXGIFactory), reinterpret_cast<void**>(&factory)))) return;
+    factory->MakeWindowAssociation(window, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
+    factory->Release();
+#endif
 }
 
 // D3D11_SUBRESOURCE_DATA[n]: {pSysMem, SysMemPitch, SysMemSlicePitch}, 12 bytes each.
@@ -221,6 +242,9 @@ void ctx_unmap(X86* c);
 void ctx_copy_resource(X86* c);
 void ctx_copy_region(X86* c);
 void factory_create_swap_chain(X86* c);
+#if defined(_WIN32)
+void factory_make_window_association(X86* c);
+#endif
 void swap_get_desc(X86* c);
 void swap_present(X86* c);
 void swap_set_fullscreen_state(X86* c);
@@ -279,6 +303,9 @@ OVERRIDE(ID3D11DeviceContext, CopyResource, ctx_copy_resource)
 OVERRIDE(ID3D11DeviceContext, CopySubresourceRegion, ctx_copy_region)
 #endif
 OVERRIDE(IDXGIFactory, CreateSwapChain, factory_create_swap_chain)
+#if defined(_WIN32)
+OVERRIDE(IDXGIFactory, MakeWindowAssociation, factory_make_window_association)
+#endif
 OVERRIDE(IDXGISwapChain, GetDesc, swap_get_desc)
 OVERRIDE(IDXGISwapChain, Present, swap_present)
 OVERRIDE(IDXGISwapChain, SetFullscreenState, swap_set_fullscreen_state)
@@ -287,7 +314,7 @@ OVERRIDE(IDXGISwapChain, ResizeBuffers, swap_resize_buffers)
 OVERRIDE(IDXGIAdapter, GetDesc, adapter_get_desc)
 OVERRIDE(IDXGIAdapter1, GetDesc1, adapter1_get_desc1)
 OVERRIDE(IDXGIOutput, GetDesc, output_get_desc)
-#if defined(DIRT2_D3D11_DXVK) && (defined(__SWITCH__) || defined(__ANDROID__))
+#ifdef DIRT2_D3D11_RENDER_MODES
 OVERRIDE(IDXGISwapChain, ResizeTarget, swap_resize_target)
 OVERRIDE(IDXGIOutput, GetDisplayModeList, output_get_modes)
 OVERRIDE(IDXGIOutput, FindClosestMatchingMode, output_find_mode)
@@ -978,6 +1005,7 @@ void factory_create_swap_chain(X86* c) {
     IDXGISwapChain* sc = nullptr;
     HRESULT hr = E_INVALIDARG;
     if (self && dev && a[2] && prepare_swap_chain(a[2], d, info)) hr = self->CreateSwapChain(dev, &d, &sc);
+    own_window(sc, d.OutputWindow);
     if (FAILED(hr)) rt::log("d3d11: CreateSwapChain failed: %08X", uint32_t(hr));
     const uint32_t p = wrap(sc);
     if (p) {
@@ -997,6 +1025,14 @@ void factory_create_swap_chain(X86* c) {
     c->eax = uint32_t(hr);
     c->esp += 4 * 5;
 }
+
+#if defined(_WIN32)
+// MakeWindowAssociation(window, flags): own_window() has decided this.
+void factory_make_window_association(X86* c) {
+    c->eax = uint32_t(S_OK);
+    c->esp += 4 * 4;
+}
+#endif
 
 void swap_get_desc(X86* c) {
     const Args a{c};
@@ -1077,8 +1113,8 @@ void capture(IDXGISwapChain* sc, uint32_t frame) {
 // MetalFX target for DXMT: the swap chain window's drawable in pixels, and the
 // game's MetalFX setting. The size is queried every 60 frames (it runs on the
 // main thread); the setting is read every frame.
-void update_upscale_target(uint32_t proxy, bool force = false) {
-#ifndef DIRT2_D3D11_DXVK
+void update_upscale_target([[maybe_unused]] uint32_t proxy, [[maybe_unused]] bool force = false) {
+#ifdef DIRT2_D3D11_DXMT
     if (!platform::metalfx_supported()) return;
     static uint32_t frames = 0;
     static int w = 0, h = 0;
@@ -1276,7 +1312,7 @@ void swap_resize_buffers(X86* c) {
             std::lock_guard lk(g_mu);
             if (auto it = g_swaps.find(a[0]); it != g_swaps.end()) {
                 win = it->second.window;
-#if defined(DIRT2_D3D11_DXVK) && (defined(__SWITCH__) || defined(__ANDROID__))
+#ifdef DIRT2_D3D11_RENDER_MODES
                 target = {it->second.target_width, it->second.target_height};
 #endif
             }
@@ -1293,11 +1329,25 @@ void swap_resize_buffers(X86* c) {
     c->esp += 4 * 7;
 }
 
-#if defined(DIRT2_D3D11_DXVK) && (defined(__SWITCH__) || defined(__ANDROID__))
+#ifdef DIRT2_D3D11_RENDER_MODES
 void swap_resize_target(X86* c) {
     const Args a{c};
     auto* self = static_cast<IDXGISwapChain*>(to_host(a[0]));
     const auto* mode = a.ptr<DXGI_MODE_DESC>(1);
+#if defined(_WIN32)
+    // DXGI would shrink the borderless window to the mode. It stays the desktop's
+    // size and DXGI scales the frame; only a normal window follows the mode.
+    const HRESULT hr = self && mode ? S_OK : E_INVALIDARG;
+    static const bool force_windowed = std::getenv("DIRT2_WINDOWED") != nullptr;
+    const auto size = mode ? shim::d3d11::RenderSize{mode->Width, mode->Height} : shim::d3d11::RenderSize{};
+    platform::Window normal = nullptr;
+    if (self && size.width && size.height) {
+        std::lock_guard lk(g_mu);
+        const SwapInfo& info = g_swaps[a[0]];
+        if (!info.fullscreen || force_windowed) normal = info.window;
+    }
+    if (normal) platform::set_window_size(normal, int(size.width), int(size.height));
+#else
     // Native DXVK resizes the SDL window here. Retain a fixed physical output;
     // the original requested size is applied to the game's rendering buffers.
     DXGI_MODE_DESC physical = mode ? *mode : DXGI_MODE_DESC{};
@@ -1306,6 +1356,7 @@ void swap_resize_target(X86* c) {
         physical.Width = uint32_t(width); physical.Height = uint32_t(height);
     }
     const HRESULT hr = self ? self->ResizeTarget(mode ? &physical : nullptr) : E_INVALIDARG;
+#endif
     if (SUCCEEDED(hr) && mode && mode->Width && mode->Height) {
         std::lock_guard lk(g_mu);
         g_swaps[a[0]].target_width = mode->Width;
@@ -1428,7 +1479,7 @@ void output_get_desc(X86* c) {
     DXGI_OUTPUT_DESC d{};
     const HRESULT hr = self && a[1] ? self->GetDesc(&d) : E_INVALIDARG;
     if (SUCCEEDED(hr)) {
-#if defined(DIRT2_D3D11_DXVK) && (defined(__SWITCH__) || defined(__ANDROID__))
+#ifdef DIRT2_D3D11_RENDER_MODES
         int w = 0, h = 0;
         platform::display_size(&w, &h);
         d.DesktopCoordinates = {0, 0, w, h};
@@ -1470,6 +1521,7 @@ STDCALL(d3d11, D3D11CreateDeviceAndSwapChain, 12) {
     const HRESULT hr = D3D11CreateDeviceAndSwapChain(adapter, D3D_DRIVER_TYPE(a[1]), nullptr, a[3], levels, a[5], a[6],
                                                      swap ? &d : nullptr, swap ? &sc : nullptr, a[9] ? &dev : nullptr,
                                                      &level, a[11] ? &ctx : nullptr);
+    own_window(sc, d.OutputWindow);
     rt::log("d3d11: D3D11CreateDeviceAndSwapChain(driver %u, flags %X, %u levels) -> %08X, level %X", a[1], a[3], a[5],
             uint32_t(hr), uint32_t(level));
     if (a[8]) {

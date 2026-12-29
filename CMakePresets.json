@@ -92,6 +92,19 @@
       }
     },
     {
+      "name": "windows-x64",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/platform/windows/toolchain.cmake",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
       "name": "switch-deko",
       "inherits": "base",
       "toolchainFile": "/opt/devkitpro/cmake/Switch.cmake",
@@ -160,6 +173,10 @@
     {
       "name": "android-arm64",
       "configurePreset": "android-arm64"
+    },
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64"
     },
     {
       "name": "switch2",

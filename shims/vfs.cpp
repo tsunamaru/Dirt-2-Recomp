@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "host_fs.h"
 #include "recomp/host.h"
 
 namespace vfs {
@@ -60,7 +61,10 @@ const std::vector<std::string>& listing(const std::string& dir) {
 }
 
 std::string default_data_dir() {
-    if (const char* e = std::getenv("DIRT2_DATA_DIR")) return e;
+    if (const char* e = std::getenv("DIRT2_DATA_DIR")) return shim::host_slashes(e);
+#if defined(_WIN32)
+    if (const char* l = std::getenv("LOCALAPPDATA")) return shim::host_slashes(l) + "/Dirt2Recomp";
+#endif
     if (const char* h = std::getenv("HOME")) return std::string(h) + "/Library/Application Support/Dirt2Recomp";
     return "./dirt2_data";
 }
@@ -69,7 +73,7 @@ std::string default_data_dir() {
 
 void set_data_dir(const std::string& d) {
     std::lock_guard lk(g_mu);
-    g_data = d;
+    g_data = shim::host_slashes(d);
 }
 
 std::string data_dir() {
@@ -80,7 +84,7 @@ std::string data_dir() {
 
 void set_save_dir(const std::string& d) {
     std::lock_guard lk(g_mu);
-    g_saves = d;
+    g_saves = shim::host_slashes(d);
     while (g_saves.size() > 1 && g_saves.back() == '/') g_saves.pop_back();
     g_dirs.clear();
 }
