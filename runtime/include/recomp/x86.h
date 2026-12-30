@@ -264,7 +264,7 @@ RECOMP_MEM_INLINE void wrf64(recomp_ea a, double v) { uint64_t u; memcpy(&u, &v,
         memcpy(p, &v, sizeof(T));                                                     \
         return old;                                                                   \
     }
-RECOMP_XCHG(uint8_t, xchg8)
+RECOMP_XCHG(uint8_t, xchg8)  //-V779 a byte is always aligned
 RECOMP_XCHG(uint16_t, xchg16)
 RECOMP_XCHG(uint32_t, xchg32)
 
@@ -329,7 +329,7 @@ static inline void fcom_sw(X86* c, double a, double b) {
     uint16_t sw = c->fsw & ~0x4500;
     if (a != a || b != b) sw |= 0x4500;
     else if (a < b) sw |= 0x0100;
-    else if (a == b) sw |= 0x4000;
+    else if (a == b) sw |= 0x4000;  //-V550 as the FPU compares
     c->fsw = sw;
 }
 /* fprem (truncating) / fprem1 (round to nearest) as one complete reduction:
@@ -342,7 +342,7 @@ static inline void recomp_fprem(X86* c, int nearest) {
     double r = r1;
     if (!nearest) {
         r = fmod(x, y);
-        if (r != r1) q -= 1; /* the nearest quotient rounded away from zero */
+        if (r != r1) q -= 1; /* the nearest quotient rounded away from zero */  //-V550 both are exact
     }
     ST(0) = r;
     c->fsw = (uint16_t)((c->fsw & ~0x4700) | ((q & 4) ? 0x100 : 0) | ((q & 1) ? 0x200 : 0) | ((q & 2) ? 0x4000 : 0));
@@ -380,11 +380,11 @@ static inline double sse_maxd(double a, double b) { return a > b ? a : b; }
 static inline uint32_t sse_cmp(int pred, double a, double b) {
     int r;
     switch (pred & 7) {
-        case 0: r = a == b; break;
+        case 0: r = a == b; break;  //-V550 as SSE compares
         case 1: r = a < b; break;
         case 2: r = a <= b; break;
         case 3: r = (a != a) || (b != b); break;
-        case 4: r = !(a == b); break;
+        case 4: r = !(a == b); break;  //-V550 as SSE compares
         case 5: r = !(a < b); break;
         case 6: r = !(a <= b); break;
         default: r = (a == a) && (b == b); break;

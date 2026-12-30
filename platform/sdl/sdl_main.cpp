@@ -318,7 +318,7 @@ const std::vector<DisplayMode>& display_modes() {
             }
         });
 #endif
-        if (h > w) std::swap(w, h);  // the game runs landscape
+        if (h > w) std::swap(w, h);  // the game runs landscape  //-V547 the display mode above sets them
         std::vector<DisplayMode> out;
         for (const float s : {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f})
             // Multiples of 8, so the game's half/quarter/eighth-size buffers stay whole.
@@ -377,7 +377,7 @@ void normalise_resolution(const std::string& path) {
     const platform::DisplayMode* native = nullptr;
     for (const auto& m : platform::display_modes()) {
         if (m.width == w && m.height == h) return;  // already one of ours
-        if (m.scale == 1.0f) native = &m;
+        if (m.scale == 1.0f) native = &m;  //-V550 set from the same literal
     }
     if (!native) return;
     // Height first: replacing width would move the height attribute's offset.
@@ -466,7 +466,7 @@ void* game_main(void*) {
     g_guest_done = true;
     std::exit(int(r));
 #endif
-}
+}  //-V591 std::exit does not return
 
 // Copies everything written to stderr (our log, fatal errors with guest
 // registers, DXVK) into <data>/dirt2.log as well: on iOS the console is gone
@@ -491,7 +491,11 @@ void tee_stderr(const std::string& path) {
     // Keep the previous run's log: a crash is often only looked at after a relaunch.
     std::rename(path.c_str(), (path.substr(0, path.size() - 4) + ".prev.log").c_str());
     FILE* file = std::fopen(path.c_str(), "w");
-    if (!file || console < 0 || pipe(fds) != 0) return;
+    if (!file || console < 0 || pipe(fds) != 0) {
+        if (file) std::fclose(file);
+        if (console >= 0) close(console);
+        return;
+    }
     dup2(fds[1], STDERR_FILENO);
     close(fds[1]);
     std::thread([in = fds[0], console, file] {
@@ -798,9 +802,10 @@ int main(int argc, char** argv) {
 #if defined(SDL_PLATFORM_WINDOWS)
         const std::string data_dir = vfs::data_dir();
 #else
-        const std::string data_dir = std::getenv("DIRT2_DATA_DIR") ? std::getenv("DIRT2_DATA_DIR")
-                                     : std::string(std::getenv("HOME") ? std::getenv("HOME") : ".") +
-                                           "/Library/Application Support/Dirt2Recomp";
+        const char* chosen = std::getenv("DIRT2_DATA_DIR");
+        const char* home = std::getenv("HOME");
+        const std::string data_dir =
+            chosen ? chosen : std::string(home ? home : ".") + "/Library/Application Support/Dirt2Recomp";
 #endif
         const std::string saved = data_dir + "/game_dir.txt";
         auto valid = [&](const std::string& d) { return !d.empty() && fs::exists(d + "/dirt2_game.exe", ec); };
@@ -839,7 +844,7 @@ int main(int argc, char** argv) {
         }
     }
 #endif
-    if (dir.empty()) {
+    if (dir.empty()) {  //-V547 empty on iOS without a Documents folder
         std::fprintf(stderr, "usage: %s --game <folder with dirt2_game.exe>\n", argv[0]);
         return 2;
     }

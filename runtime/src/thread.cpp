@@ -20,7 +20,7 @@
 
 namespace rt {
 
-struct Thread {
+struct Thread {  //-V730 RECOMP_SETJMP fills exit_jmp
     X86 cpu{};
     uint32_t id = 0;
     uint32_t teb = 0, stack_base = 0, stack_size = 0;
@@ -221,7 +221,7 @@ void exit_current_thread(uint32_t code) {
         log("ExitThread on main thread: exiting process with %u", code);
         std::exit(int(code));
     }
-    t->exit_code = code;
+    t->exit_code = code;  //-V1004 std::exit above does not return
     RECOMP_LONGJMP(t->exit_jmp, 1);
 }
 

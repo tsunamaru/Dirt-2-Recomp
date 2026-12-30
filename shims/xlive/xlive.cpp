@@ -41,7 +41,7 @@ uint32_t new_handle() { return g_next_handle += 4; }
 
 // Completes an XOVERLAPPED: InternalLow (+0) result, InternalHigh (+4)
 // bytes/items, hEvent (+12), dwExtendedError (+24).
-uint32_t complete(uint32_t ov, uint32_t result, uint32_t info = 0) {
+uint32_t complete(uint32_t ov, uint32_t result, uint32_t info = 0) {  //-V1071 a request finished in the background returns to nobody
     if (!ov) return result;
     wr32(ov + 0, result);
     wr32(ov + 4, info);

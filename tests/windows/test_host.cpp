@@ -201,6 +201,38 @@ std::string found_names(const std::string& pattern) {
     return names;
 }
 
+// A missing (NULL) or empty name or string: what the system's own functions answer.
+void test_missing_names() {
+    const uint32_t buf = rt::heap_alloc(1024, true), file = str("C:\\Users\\Player\\kept.txt");
+    auto refused = [](uint32_t result, uint32_t failure, uint32_t error) {
+        return result == failure && kernel32("GetLastError", {}) == error;
+    };
+    CHECK(kernel32("CloseHandle", {kernel32("CreateFileA", {file, kWrite, 0, 0, kCreateAlways, 0, 0})}));
+    for (const uint32_t name : {0u, str("")}) {
+        for (const uint32_t how : {kCreateAlways, kOpenExisting})
+            CHECK(refused(kernel32("CreateFileA", {name, kRead, 0, 0, how, 0, 0}), kInvalid, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("GetFileAttributesA", {name}), kInvalid, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("GetFileAttributesExA", {name, 0, buf}), 0, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("CreateDirectoryA", {name, 0}), 0, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("RemoveDirectoryA", {name}), 0, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("DeleteFileA", {name}), 0, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("FindFirstFileA", {name, buf}), kInvalid, ERROR_PATH_NOT_FOUND));
+        CHECK(refused(kernel32("GetFullPathNameA", {name, 1024, buf, 0}), 0, ERROR_INVALID_NAME));
+        CHECK(refused(kernel32("SetCurrentDirectoryA", {name}), 0, name ? ERROR_INVALID_NAME : ERROR_INVALID_PARAMETER));
+    }
+    CHECK(kernel32("GetFileAttributesA", {file}) != kInvalid);
+
+    const uint32_t all = uint32_t(-1), empty = str("");
+    CHECK(refused(kernel32("MultiByteToWideChar", {1252, 0, 0, all, buf, 64}), 0, ERROR_INVALID_PARAMETER));
+    CHECK(refused(kernel32("GetStringTypeA", {0x809, 1, 0, all, buf}), 0, ERROR_INVALID_PARAMETER));
+    CHECK(refused(kernel32("LCMapStringA", {0x809, 0x100, 0, all, buf, 64}), 0, ERROR_INVALID_PARAMETER));
+    CHECK(kernel32("MultiByteToWideChar", {1252, 0, empty, all, buf, 64}) == 1);
+    CHECK(kernel32("LCMapStringA", {0x809, 0x100, empty, all, buf, 64}) == 1);
+    CHECK(kernel32("lstrlenA", {0}) == 0 && kernel32("lstrlenA", {file}) == 24);
+    CHECK(kernel32("lstrcmpiA", {0, 0}) == 0 && kernel32("lstrcmpiA", {empty, 0}) == 1);
+    CHECK(kernel32("lstrcmpiA", {0, empty}) == all && kernel32("lstrcmpiA", {str("A"), str("a")}) == 0);
+}
+
 void test_files() {
     namespace fs = std::filesystem;
     const fs::path base = fs::temp_directory_path() / ("dirt2-windows-test-" + std::to_string(GetCurrentProcessId()));
@@ -280,6 +312,7 @@ void test_files() {
     GetLocalTime(&local);
     kernel32("GetLocalTime", {info});
     CHECK(rd16(info) == local.wYear && rd16(info + 2) == local.wMonth);
+    test_missing_names();
     fs::remove_all(base);
 }
 

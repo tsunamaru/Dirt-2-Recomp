@@ -26,7 +26,7 @@ namespace {
 struct File : KObject {
     File() : KObject(Kind::File) {}
     ~File() override {
-        if (fd >= 0 && fd > 2) ::close(fd);
+        if (fd > 2) ::close(fd);  // not the standard streams
     }
     int fd = -1;
     bool console = false;
@@ -91,6 +91,13 @@ std::shared_ptr<File> file_for(uint32_t h) {
     return handle_as<File>(h);
 }
 
+// Windows refuses an empty or missing (NULL) name; here it would stand for the
+// current folder.
+bool no_name(const std::string& win, uint32_t error = ERROR_PATH_NOT_FOUND) {
+    if (win.empty()) set_last_error(error);
+    return win.empty();
+}
+
 }  // namespace
 
 uint32_t shim::open_file(const std::string& win, uint32_t access, uint32_t disposition) {
@@ -101,6 +108,7 @@ uint32_t shim::open_file_ex(const std::string& win, uint32_t access, uint32_t di
 #if defined(__SWITCH2__) && !defined(DIRT2_SWITCH_RELEASE)
     UpdateTiming timing("OpenFile", access);
 #endif
+    if (no_name(win)) return kInvalidHandle;
     const std::string host = vfs::host_path(win);
     int flags = O_RDONLY;
     if ((access & GENERIC_WRITE) && (access & GENERIC_READ)) flags = O_RDWR;
@@ -158,6 +166,7 @@ uint32_t attrs_of(const struct stat& st) {
 }
 
 uint32_t get_attrs(const std::string& win) {
+    if (no_name(win)) return INVALID_ATTRS;
     struct stat st;
     if (stat(vfs::host_path(win).c_str(), &st) != 0) {
         set_last_error(ERROR_FILE_NOT_FOUND);
@@ -297,6 +306,7 @@ void fill_find_data(uint32_t d, const std::string& dir, const std::string& name,
 }
 
 uint32_t find_first(const std::string& pattern_win, uint32_t data, bool wide) {
+    if (no_name(pattern_win)) return kInvalidHandle;
     const std::string full = vfs::full_path(pattern_win);
     const size_t s = full.rfind('\\');
     const std::string dir_win = full.substr(0, s), pat = full.substr(s + 1);
@@ -327,6 +337,7 @@ uint32_t find_next(uint32_t h, uint32_t data, bool wide) {
 }
 
 uint32_t full_path_out(const std::string& in, uint32_t cap, uint32_t buf, uint32_t file_part, bool wide) {
+    if (no_name(in, ERROR_INVALID_NAME)) return 0;
     const std::string full = vfs::full_path(in);
     const uint32_t need = uint32_t(wide ? to_utf16(full).size() : full.size());
     if (cap <= need) return need + 1;
@@ -343,8 +354,9 @@ uint32_t full_path_out(const std::string& in, uint32_t cap, uint32_t buf, uint32
 }  // namespace
 
 STDCALL(kernel32, CreateFileA, 7) {
-    const uint32_t h = open_file_ex(a.str(0), a[1], a[4], a[5]);
-    if (h == kInvalidHandle) rt::log("CreateFileA(%s) failed: %u", a.str(0), last_error());
+    const std::string name = a.text(0);
+    const uint32_t h = open_file_ex(name, a[1], a[4], a[5]);
+    if (h == kInvalidHandle) rt::log("CreateFileA(%s) failed: %u", name.c_str(), last_error());
     return h;
 }
 STDCALL(kernel32, CreateFileW, 7) {
@@ -433,10 +445,12 @@ STDCALL(kernel32, GetStdHandle, 1) { return a[0]; }  // the STD_* values double 
 STDCALL(kernel32, SetStdHandle, 2) { return 1; }
 STDCALL(kernel32, SetHandleCount, 1) { return a[0]; }
 
-STDCALL(kernel32, GetFileAttributesA, 1) { return get_attrs(a.str(0)); }
+STDCALL(kernel32, GetFileAttributesA, 1) { return get_attrs(a.text(0)); }
 STDCALL(kernel32, GetFileAttributesExA, 3) {
+    const std::string name = a.text(0);
+    if (no_name(name)) return 0;
     struct stat st;
-    if (stat(vfs::host_path(a.str(0)).c_str(), &st) != 0) {
+    if (stat(vfs::host_path(name).c_str(), &st) != 0) {
         set_last_error(ERROR_FILE_NOT_FOUND);
         return 0;
     }
@@ -453,6 +467,7 @@ STDCALL(kernel32, SetFileAttributesA, 2) { return 1; }
 STDCALL(kernel32, SetFileAttributesW, 2) { return 1; }
 
 static uint32_t make_dir(const std::string& win) {
+    if (no_name(win)) return 0;
     const std::string host = vfs::host_path(win);
     if (is_data_path(host)) mkdirs(parent(host));
     vfs::invalidate(parent(host));
@@ -462,14 +477,17 @@ static uint32_t make_dir(const std::string& win) {
     }
     return 1;
 }
-STDCALL(kernel32, CreateDirectoryA, 2) { return make_dir(a.str(0)); }
+STDCALL(kernel32, CreateDirectoryA, 2) { return make_dir(a.text(0)); }
 STDCALL(kernel32, CreateDirectoryW, 2) { return make_dir(from_utf16(a[0])); }
 STDCALL(kernel32, RemoveDirectoryA, 1) {
-    const std::string host = vfs::host_path(a.str(0));
+    const std::string name = a.text(0);
+    if (no_name(name)) return 0;
+    const std::string host = vfs::host_path(name);
     vfs::invalidate(parent(host));
     return ::rmdir(host.c_str()) == 0 ? 1 : 0;
 }
 static uint32_t delete_file(const std::string& win) {
+    if (no_name(win)) return 0;
     const std::string host = vfs::host_path(win);
     vfs::invalidate(parent(host));
     if (::unlink(host.c_str()) != 0) {
@@ -478,22 +496,24 @@ static uint32_t delete_file(const std::string& win) {
     }
     return 1;
 }
-STDCALL(kernel32, DeleteFileA, 1) { return delete_file(a.str(0)); }
+STDCALL(kernel32, DeleteFileA, 1) { return delete_file(a.text(0)); }
 STDCALL(kernel32, DeleteFileW, 1) { return delete_file(from_utf16(a[0])); }
 STDCALL(kernel32, MoveFileW, 2) {
-    const std::string from = vfs::host_path(from_utf16(a[0])), to = vfs::host_path(from_utf16(a[1]));
+    const std::string old_name = from_utf16(a[0]), new_name = from_utf16(a[1]);
+    if (no_name(old_name) || no_name(new_name)) return 0;
+    const std::string from = vfs::host_path(old_name), to = vfs::host_path(new_name);
     vfs::invalidate(parent(from));
     vfs::invalidate(parent(to));
     return ::rename(from.c_str(), to.c_str()) == 0 ? 1 : 0;
 }
 
-STDCALL(kernel32, FindFirstFileA, 2) { return find_first(a.str(0), a[1], false); }
+STDCALL(kernel32, FindFirstFileA, 2) { return find_first(a.text(0), a[1], false); }
 STDCALL(kernel32, FindFirstFileW, 2) { return find_first(from_utf16(a[0]), a[1], true); }
 STDCALL(kernel32, FindNextFileA, 2) { return find_next(a[0], a[1], false); }
 STDCALL(kernel32, FindNextFileW, 2) { return find_next(a[0], a[1], true); }
 STDCALL(kernel32, FindClose, 1) { return handle_close(a[0]) ? 1 : 0; }
 
-STDCALL(kernel32, GetFullPathNameA, 4) { return full_path_out(a.str(0), a[1], a[2], a[3], false); }
+STDCALL(kernel32, GetFullPathNameA, 4) { return full_path_out(a.text(0), a[1], a[2], a[3], false); }
 STDCALL(kernel32, GetFullPathNameW, 4) { return full_path_out(from_utf16(a[0]), a[1], a[2], a[3], true); }
 STDCALL(kernel32, GetCurrentDirectoryA, 2) {
     const std::string d = vfs::cwd();
@@ -501,7 +521,9 @@ STDCALL(kernel32, GetCurrentDirectoryA, 2) {
     return copy_out(a[1], a[0], d);
 }
 STDCALL(kernel32, SetCurrentDirectoryA, 1) {
-    if (vfs::set_cwd(a.str(0))) return 1;
+    const std::string name = a.text(0);
+    if (no_name(name, a[0] ? ERROR_INVALID_NAME : ERROR_INVALID_PARAMETER)) return 0;
+    if (vfs::set_cwd(name)) return 1;
     set_last_error(ERROR_PATH_NOT_FOUND);
     return 0;
 }

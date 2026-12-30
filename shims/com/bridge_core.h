@@ -33,6 +33,9 @@
 // The standard headers below must already be included above that namespace:
 // included for the first time inside it, they would land in the wrong scope.
 #pragma once
+//-V::1114 A proxy's host pointer is read back as the interface it was wrapped as;
+// a derived type (a texture of a resource) is taken only after GetType says so.
+
 #include "proxy_lookup_cache.h"
 #include "pointer_array.h"
 
@@ -305,7 +308,7 @@ struct Arg<I*, std::enable_if_t<is_interface_v<I>>> {
 
 // Interface out: write the (possibly new) proxy back.
 template <typename I>
-struct Arg<I**, std::enable_if_t<is_interface_v<I>>> {
+struct Arg<I**, std::enable_if_t<is_interface_v<I>>> {  //-V730 always made as Arg{slot}
     static constexpr bool unsafe = false;
     uint32_t s;
     I* v = nullptr;
@@ -317,7 +320,7 @@ struct Arg<I**, std::enable_if_t<is_interface_v<I>>> {
 
 // void** outs without an IID before them (D3D9's HANDLE* pSharedHandle): NULL.
 template <>
-struct Arg<void**> {
+struct Arg<void**> {  //-V730 always made as Arg{slot}
     static constexpr bool unsafe = false;
     uint32_t s;
     void* v = nullptr;
@@ -395,7 +398,7 @@ struct Arg<T*, std::enable_if_t<!is_interface_v<T> && !std::is_pointer_v<T> && !
 };
 
 // (REFIID riid, void** ppv): the out object is wrapped as the IID's interface.
-struct IidOutArg {
+struct IidOutArg {  //-V730 always made as IidOutArg{slot}
     static constexpr bool unsafe = false;
     uint32_t s;
     const GUID* iid = nullptr;
@@ -462,7 +465,7 @@ struct WideParam : std::false_type {};
 
 template <auto M>
 constexpr int array_count_index(int i) {
-    for (const ArraySpec& a : ArrayParams<M>::v)
+    for (const ArraySpec& a : ArrayParams<M>::v)  //-V1078 empty unless ARRAY_PARAMS lists the method
         if (a.index == i) return a.count;
     return -1;
 }
@@ -574,7 +577,7 @@ struct Select {
 // how hot each method is (the deko3d device, docs/SWITCH.md).
 
 struct CallCounter {
-    const char* name;
+    const char* name = nullptr;
     std::atomic<uint64_t> n{0};
 };
 
@@ -589,7 +592,7 @@ inline CallCounter* register_counter(const char* name) {
     std::lock_guard lk(mu);
     if (all.empty())
         std::thread([] {
-            for (;;) {
+            for (;;) {  //-V776 reports as long as the process runs
                 std::this_thread::sleep_for(std::chrono::seconds(10));
                 std::vector<std::pair<uint64_t, const char*>> v;
                 {

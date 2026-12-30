@@ -36,7 +36,7 @@ int main() {
             assert(helped <= n);
             assisted += helped;
             assert(std::memcmp(out, in, n) == 0);
-            assert(out[-1] == 0xfd && out[n] == 0xfd);
+            assert(out[-1] == 0xfd && out[n] == 0xfd);  //-V1111 dst has room for the guard bytes
         }
     }
     // Scheduling is up to the host. A late helper may legally copy zero.

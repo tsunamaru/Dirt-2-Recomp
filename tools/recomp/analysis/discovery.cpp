@@ -313,42 +313,37 @@ uint32_t Discovery::scan_gaps_for_functions() {
     // Unreferenced (dead) functions: MSVC lays functions out on 16-byte
     // boundaries separated by int3 padding, so a gap that starts aligned or
     // right after int3 padding is taken as a function entry if it decodes
-    // cleanly. New callees are drained normally, and rounds repeat until no
-    // more functions are found.
+    // cleanly. New callees are drained normally, and run() repeats the scan
+    // until no more functions are found.
     uint32_t added = 0;
-    for (int round = 0; round < 1; ++round) {
-        uint32_t round_added = 0;
-        std::deque<uint32_t> queue;
-        for (auto [lo, hi] : gaps(1)) {
-            // Gap boundaries: aligned, after int3 padding, or directly after a
-            // terminated block (hand-written CRT code is packed without padding).
-            const bool after_int3 = lo > text_lo_ && img_.read8(lo - 1) == 0xCC;
-            const bool after_code = lo > text_lo_ && cover_[lo - 1 - text_lo_] == kCode;
-            if ((lo & 0xF) && !after_int3 && !after_code) continue;
-            known_starts_.insert(lo);
-            Function f = build(lo);
-            if (f.has_invalid || f.insn_count < 2) {
-                known_starts_.erase(lo);
-                continue;
-            }
-            for (uint32_t cal : f.callees)
-                if (known_starts_.insert(cal).second) queue.push_back(cal);
-            funcs_[lo] = std::move(f);
-            ++round_added;
+    std::deque<uint32_t> queue;
+    for (auto [lo, hi] : gaps(1)) {
+        // Gap boundaries: aligned, after int3 padding, or directly after a
+        // terminated block (hand-written CRT code is packed without padding).
+        const bool after_int3 = lo > text_lo_ && img_.read8(lo - 1) == 0xCC;
+        const bool after_code = lo > text_lo_ && cover_[lo - 1 - text_lo_] == kCode;
+        if ((lo & 0xF) && !after_int3 && !after_code) continue;
+        known_starts_.insert(lo);
+        Function f = build(lo);
+        if (f.has_invalid || f.insn_count < 2) {
+            known_starts_.erase(lo);
+            continue;
         }
-        while (!queue.empty()) {
-            const uint32_t a = queue.front();
-            queue.pop_front();
-            Function f = build(a);
-            for (uint32_t cal : f.callees)
-                if (known_starts_.insert(cal).second) queue.push_back(cal);
-            funcs_[a] = std::move(f);
-            ++round_added;
-        }
-        mark_coverage();
-        added += round_added;
-        if (!round_added) break;
+        for (uint32_t cal : f.callees)
+            if (known_starts_.insert(cal).second) queue.push_back(cal);
+        funcs_[lo] = std::move(f);
+        ++added;
     }
+    while (!queue.empty()) {
+        const uint32_t a = queue.front();
+        queue.pop_front();
+        Function f = build(a);
+        for (uint32_t cal : f.callees)
+            if (known_starts_.insert(cal).second) queue.push_back(cal);
+        funcs_[a] = std::move(f);
+        ++added;
+    }
+    mark_coverage();
     return added;
 }
 

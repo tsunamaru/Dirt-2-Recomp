@@ -71,7 +71,7 @@ inline void present_d3d11(IDXGISwapChain* swap) {
     using namespace dx11;
     Owned<ID3D11Device> device;
     if(FAILED(swap->GetDevice(__uuidof(ID3D11Device),reinterpret_cast<void**>(device.out())))) return;
-    Owned<Resources> resources; UINT size=sizeof resources.p;
+    Owned<Resources> resources; UINT size=sizeof resources.p;  //-V568 the private data is the pointer
     if(FAILED(swap->GetPrivateData(resourcesID,&size,resources.out()))) {
         resources.p=new Resources;
         if(!resources->init(device.p)) return;

@@ -12,6 +12,15 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - Found on the way: x64 `D3DADAPTER_IDENTIFIER9` is 4 bytes longer than the
   game's, and the system writes them, unlike DXVK.
 - C/C++ changes are linted with PVS-Studio (`//-V` comments give the reason).
+- PVS-Studio: the project's own code that Windows builds, its host and lifter tests too, is
+  at 0 findings (175 before, the third-party headers' included), so a new one stands out.
+  Most were intended and say so in a `//-V` comment. Fixed: file and string calls with a
+  missing (NULL) or empty name crashed or meant the current folder; they now fail as
+  Windows' own do (`windows_files`). The game did not pass one in a race and the menus.
+  The user ran it on the Mac as well (`build/macos-arm64`), which found 18 more, all
+  handled; the Mac has not been built or linted again since. Among them, `zero_range` now
+  clears the pages itself if `mmap` refuses. Not looked at: the `.mm` files (nothing in the
+  Mac's log), iOS, Android and Switch code, the lifted code, DXMT and DXVK.
 - User play test: sound works, the intro Battersea race finished without major
   issues; some minor ones to follow.
 - Fixed after it: a 1.7 s freeze between "one to watch" and the countdown (the CRT's

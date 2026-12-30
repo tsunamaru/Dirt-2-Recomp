@@ -19,7 +19,7 @@ int main() {
             const unsigned address=32+(trial%64);
             x.fill(0);y.fill(0);
             recomp_mem=a.data();baseline_memory(address,size,input.data(),x.data());
-            recomp_mem=b.data();inline_memory(address,size,input.data(),y.data());
+            recomp_mem=b.data();inline_memory(address,size,input.data(),y.data());  //-V506 only used while it lives
             assert(x==y && a==b);
             for(unsigned i=0;i<size;++i) assert(x[i]==input[i]);
         }

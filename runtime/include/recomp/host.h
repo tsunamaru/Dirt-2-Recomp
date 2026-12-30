@@ -30,6 +30,10 @@ uint64_t committed_bytes();
 
 inline uint8_t* host_ptr(uint32_t a) { return recomp_mem + a; }
 inline const char* host_str(uint32_t a) { return a ? reinterpret_cast<const char*>(recomp_mem + a) : nullptr; }
+// The string at a; empty when the game passes none (NULL).
+inline std::string guest_str(uint32_t a) {
+    return a ? std::string(reinterpret_cast<const char*>(recomp_mem + a)) : std::string();
+}
 uint32_t guest_strdup(const std::string& s);  // allocated from the runtime heap
 
 // ---- guest heap (heap.cpp): used by HeapAlloc/malloc shims ----

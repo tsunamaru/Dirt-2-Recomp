@@ -152,16 +152,16 @@ uint32_t wait_locked(std::span<WaitRef> objs, bool all, uint32_t timeout_ms, Loc
             for (auto& o : objs) ok = ok && o->signaled(tid);
             if (ok) {
                 for (auto& o : objs) o->acquire(tid);
-                return 0;
+                return 0;  //-V1020 lk unlocks itself
             }
         } else {
             for (size_t i = 0; i < objs.size(); ++i)
                 if (objs[i]->signaled(tid)) {
                     objs[i]->acquire(tid);
-                    return uint32_t(i);
+                    return uint32_t(i);  //-V1020 lk unlocks itself
                 }
         }
-        if (!timeout_ms || (timeout_ms != INFINITE && Clock::now() >= end)) return WAIT_TIMEOUT;
+        if (!timeout_ms || (timeout_ms != INFINITE && Clock::now() >= end)) return WAIT_TIMEOUT;  //-V1020 lk unlocks itself
         auto wake = end;
         for (auto& o : objs) wake = std::min(wake, o->deadline());
         if (!self) {
@@ -194,7 +194,7 @@ uint32_t wait_locked(std::span<WaitRef> objs, bool all, uint32_t timeout_ms, Loc
 // Keep sorting and the 64-pointer array off the single-object path.
 // DuplicateHandle can give different numbers to the very same object.
 uint32_t wait_multiple(std::span<WaitRef> objs, bool all, uint32_t timeout_ms) {
-    struct LockSet {
+    struct LockSet {  //-V730 count says how many are set
         Waitable* items[64];
         size_t count = 0;
         void lock() { for (size_t i = 0; i < count; ++i) items[i]->mu.lock(); }

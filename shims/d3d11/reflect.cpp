@@ -103,7 +103,7 @@ void RECOMP_FN type_member_by_index(X86* c) {
 }
 void RECOMP_FN type_member_by_name(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
-    const std::string name = rt::host_str(rd32(c->esp + 8));
+    const std::string name = rt::guest_str(rd32(c->esp + 8));
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
     const uint32_t n = desc ? rd32(desc + 20) : 0;
     uint32_t r = 0;
@@ -144,7 +144,7 @@ void RECOMP_FN cb_var_by_index(X86* c) {
 }
 void RECOMP_FN cb_var_by_name(X86* c) {
     const uint32_t obj = rd32(c->esp + 4);
-    const std::string name = rt::host_str(rd32(c->esp + 8));
+    const std::string name = rt::guest_str(rd32(c->esp + 8));
     const uint32_t desc = obj ? rd32(obj + 4) : 0;
     const uint32_t n = desc ? rd32(desc + 8) : 0;
     uint32_t v = rd32(obj + 16);  // the null variable
@@ -190,7 +190,7 @@ void RECOMP_FN refl_cb_by_index(X86* c) {
 }
 void RECOMP_FN refl_cb_by_name(X86* c) {
     Reflector* r = self_of(c);
-    const std::string name = rt::host_str(rd32(c->esp + 8));
+    const std::string name = rt::guest_str(rd32(c->esp + 8));
     uint32_t v = r ? r->null_cb : 0;
     if (r)
         for (size_t i = 0; i < r->cbs.size(); ++i)
@@ -219,7 +219,7 @@ void RECOMP_FN refl_patch(X86* c) {
 }
 void RECOMP_FN refl_var_by_name(X86* c) {
     Reflector* r = self_of(c);
-    const std::string name = rt::host_str(rd32(c->esp + 8));
+    const std::string name = rt::guest_str(rd32(c->esp + 8));
     uint32_t v = r ? r->null_var : 0;
     if (r)
         for (auto& [n, obj] : r->vars)
@@ -228,7 +228,7 @@ void RECOMP_FN refl_var_by_name(X86* c) {
 }
 void RECOMP_FN refl_binding_by_name(X86* c) {
     Reflector* r = self_of(c);
-    const std::string name = rt::host_str(rd32(c->esp + 8));
+    const std::string name = rt::guest_str(rd32(c->esp + 8));
     uint32_t hr = kE_INVALIDARG;
     if (r)
         for (size_t i = 0; i < r->binds.size(); ++i)
@@ -266,7 +266,7 @@ void init_vtables() {
 // ---- DXBC parsing ----
 
 struct Chunk {
-    Reader r;
+    Reader r{};
     bool ok = false;
 };
 Chunk find_chunk(const Reader& dxbc, const char* tag) {

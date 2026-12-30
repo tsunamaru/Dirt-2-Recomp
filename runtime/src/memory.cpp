@@ -226,8 +226,9 @@ void zero_range(uint32_t addr, uint32_t size) {
     const uintptr_t p = reinterpret_cast<uintptr_t>(recomp_mem) + addr;
     const long pg = getpagesize();
     const uintptr_t lo = (p + pg - 1) & ~uintptr_t(pg - 1), hi = (p + size) & ~uintptr_t(pg - 1);
-    if (hi > lo)
-        mmap(reinterpret_cast<void*>(lo), hi - lo, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (hi > lo && mmap(reinterpret_cast<void*>(lo), hi - lo, PROT_READ | PROT_WRITE,
+                        MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0) == MAP_FAILED)
+        std::memset(reinterpret_cast<void*>(lo), 0, hi - lo);  // the old pages are still there
     if (lo > p) std::memset(reinterpret_cast<void*>(p), 0, std::min<uintptr_t>(lo - p, size));
     if (hi >= lo && p + size > hi && hi >= p) std::memset(reinterpret_cast<void*>(hi), 0, p + size - hi);
 }

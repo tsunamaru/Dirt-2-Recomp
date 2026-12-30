@@ -80,7 +80,7 @@ STDCALL(d3dcompiler_42, D3DCompile, 11) {
     if (a[9]) wr32(a[9], 0);
     if (a[10]) wr32(a[10], 0);
     const std::string src(reinterpret_cast<const char*>(rt::host_ptr(a[0])), a[1]);
-    const std::string entry = a[5] ? a.str(5) : "", target = a[6] ? a.str(6) : "";
+    const std::string entry = a.text(5), target = a.text(6);
     const bool immediate = src.find("psPrelitTextured") != std::string::npos &&
                            src.find("modelviewproj") != std::string::npos;
     if (immediate)

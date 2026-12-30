@@ -15,15 +15,23 @@
 
 using namespace shim;
 
+//-V::1037 Locale tables: some entries have the same text.
+
 namespace {
 
 constexpr uint32_t kLcid = 0x0809;  // en-GB
 constexpr uint32_t CP_UTF8 = 65001;
 
+// Windows refuses a missing (NULL) string, but takes an empty one.
+bool no_string(uint32_t s) {
+    if (!s) set_last_error(ERROR_INVALID_PARAMETER);
+    return !s;
+}
+
 // Decodes a guest multibyte string to UTF-16 code units.
 std::u16string mb_decode(uint32_t cp, uint32_t src, int len) {
     std::string bytes;
-    if (len < 0) bytes = rt::host_str(src);
+    if (len < 0) bytes = rt::guest_str(src);
     else bytes.assign(rt::host_str(src), size_t(len));
     if (cp == CP_UTF8) return to_utf16(bytes);
     std::u16string out;
@@ -179,6 +187,7 @@ STDCALL(kernel32, GetLocaleInfoW, 4) {
 }
 
 STDCALL(kernel32, MultiByteToWideChar, 6) {
+    if (no_string(a[2])) return 0;
     const int len = int32_t(a[3]);
     std::u16string w = mb_decode(a[0], a[2], len);
     if (len < 0) w += u'\0';
@@ -216,13 +225,13 @@ STDCALL(kernel32, GetStringTypeExW, 5) {
     return 1;
 }
 STDCALL(kernel32, GetStringTypeA, 5) {
-    if (a[1] != 1) return 0;
+    if (a[1] != 1 || no_string(a[2])) return 0;
     const std::u16string w = mb_decode(1252, a[2], int32_t(a[3]));
     for (size_t i = 0; i < w.size(); ++i) wr16(a[4] + 2 * uint32_t(i), ctype1(w[i]));
     return 1;
 }
 STDCALL(kernel32, GetStringTypeExA, 5) {
-    if (a[1] != 1) return 0;
+    if (a[1] != 1 || no_string(a[2])) return 0;
     const std::u16string w = mb_decode(1252, a[2], int32_t(a[3]));
     for (size_t i = 0; i < w.size(); ++i) wr16(a[4] + 2 * uint32_t(i), ctype1(w[i]));
     return 1;
@@ -242,6 +251,7 @@ STDCALL(kernel32, LCMapStringW, 6) {
     return uint32_t(w.size());
 }
 STDCALL(kernel32, LCMapStringA, 6) {
+    if (no_string(a[2])) return 0;
     std::u16string w = mb_decode(1252, a[2], int32_t(a[3]));
     const uint32_t flags = a[1];
     for (auto& ch : w) {
@@ -259,12 +269,18 @@ STDCALL(kernel32, CompareStringW, 6) {
     return compare16(read_w(a[2], int32_t(a[3])), read_w(a[4], int32_t(a[5])), (a[1] & 1) != 0);
 }
 STDCALL(kernel32, CompareStringA, 6) {
+    if (no_string(a[2]) || no_string(a[4])) return 0;
     return compare16(mb_decode(1252, a[2], int32_t(a[3])), mb_decode(1252, a[4], int32_t(a[5])), (a[1] & 1) != 0);
 }
-STDCALL(kernel32, lstrlenA, 1) { return a[0] ? uint32_t(std::strlen(a.str(0))) : 0; }
+STDCALL(kernel32, lstrlenA, 1) {
+    const char* s = a.str(0);
+    return s ? uint32_t(std::strlen(s)) : 0;
+}
 STDCALL(kernel32, lstrlenW, 1) { return a[0] ? wlen(a[0]) : 0; }
 STDCALL(kernel32, lstrcmpiA, 2) {
-    const int r = strcasecmp(a.str(0), a.str(1));
+    const char *x = a.str(0), *y = a.str(1);
+    if (!x || !y) return uint32_t(int(x != nullptr) - int(y != nullptr));  // a missing string comes first
+    const int r = strcasecmp(x, y);
     return uint32_t(r < 0 ? -1 : r > 0 ? 1 : 0);
 }
 STDCALL(kernel32, lstrcmpiW, 2) {

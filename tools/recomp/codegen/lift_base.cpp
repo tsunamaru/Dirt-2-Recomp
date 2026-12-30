@@ -48,7 +48,7 @@ bool FnLifter::lift_base(LInsn& li) {
             return true;
 
         case ZYDIS_MNEMONIC_MOV:
-            if (o1->type == ZYDIS_OPERAND_TYPE_REGISTER && ZydisRegisterGetClass(o1->reg.value) == ZYDIS_REGCLASS_SEGMENT) {
+            if (o1->type == ZYDIS_OPERAND_TYPE_REGISTER && ZydisRegisterGetClass(o1->reg.value) == ZYDIS_REGCLASS_SEGMENT) {  //-V522 has two operands
                 raw(wr(*o0, "0x2Bu"));
                 return true;
             }

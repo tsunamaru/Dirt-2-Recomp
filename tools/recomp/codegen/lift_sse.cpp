@@ -110,7 +110,7 @@ bool FnLifter::lift_sse_portable(LInsn& li) {
         case ZYDIS_MNEMONIC_MOVAPS: case ZYDIS_MNEMONIC_MOVUPS: case ZYDIS_MNEMONIC_MOVAPD:
         case ZYDIS_MNEMONIC_MOVUPD: case ZYDIS_MNEMONIC_MOVDQA: case ZYDIS_MNEMONIC_MOVDQU:
         case ZYDIS_MNEMONIC_LDDQU: case ZYDIS_MNEMONIC_MOVNTPS: case ZYDIS_MNEMONIC_MOVNTDQ:
-            raw(wr(o0, is_xmm(*o1) ? rd(*o1) : std::format("rd128({})", ea(*o1))));
+            raw(wr(o0, is_xmm(*o1) ? rd(*o1) : std::format("rd128({})", ea(*o1))));  //-V522 has two operands
             return true;
         case ZYDIS_MNEMONIC_MOVSS:
             if (!is_xmm(o0)) line("wrf32({}, xmm{}.f[0]);", ea(o0), xr(*o1));

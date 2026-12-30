@@ -13,6 +13,8 @@
 
 using namespace shim;
 
+//-V::1037 GetSystemMetrics: the virtual screen is the screen.
+
 namespace {
 
 constexpr uint32_t WM_CREATE = 0x01, WM_DESTROY = 0x02, WM_SIZE = 0x05, WM_ACTIVATE = 0x06, WM_SETFOCUS = 0x07,
@@ -92,7 +94,7 @@ uint32_t create_window(X86* c, const Args& a, bool wide) {
         k = it->second;
     }
     Window w;
-    w.class_name = a[1] < 0x10000 ? key : (wide ? from_utf16(a[1]) : std::string(rt::host_str(a[1])));
+    w.class_name = a[1] < 0x10000 ? key : (wide ? from_utf16(a[1]) : rt::guest_str(a[1]));
     w.wndproc = k.wndproc;
     w.exstyle = a[0];
     w.style = a[3];
@@ -336,7 +338,7 @@ STDCALL(user32, EnumDisplaySettingsA, 3) {
     if (mode == 0xFFFFFFFF || mode == 0xFFFFFFFE) {  // current / registry: native (x1)
         m = &modes[0];
         for (const auto& x : modes)
-            if (x.scale == 1.0f) m = &x;
+            if (x.scale == 1.0f) m = &x;  //-V550 set from the same literal
     } else if (mode < modes.size()) {
         m = &modes[mode];
     } else {
@@ -344,7 +346,7 @@ STDCALL(user32, EnumDisplaySettingsA, 3) {
     }
     std::memset(rt::host_ptr(d + 32), 0, 124);
     copy_out(d, 32, "\\\\.\\DISPLAY1");
-    wr16(d + 36, 156);
+    wr16(d + 36, 156);  //-V525 the fields of a DEVMODE
     wr32(d + 40, 0x5C0000);  // DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY
     wr32(d + 104, 32);
     wr32(d + 108, m->width);

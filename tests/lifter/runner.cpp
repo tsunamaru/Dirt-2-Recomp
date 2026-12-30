@@ -66,7 +66,7 @@ void recomp_wrf80(uint32_t a, double v) {
     } else if (std::isinf(v)) {
         se |= 0x7FFF;
         mant = 0x8000000000000000ull;
-    } else if (v != 0) {
+    } else if (v != 0) {  //-V550 exactly zero
         int e;
         const double f = frexp(fabs(v), &e);
         mant = uint64_t(ldexp(f, 64));
@@ -217,7 +217,7 @@ struct State {
 
 bool same_float(double a, double b, double tol) {
     if (std::isnan(a) && std::isnan(b)) return true;
-    if (a == b) return true;
+    if (a == b) return true;  //-V550 the tolerance follows
     return std::fabs(a - b) <= tol * std::fmax(std::fabs(a), std::fabs(b));
 }
 

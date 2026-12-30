@@ -68,7 +68,7 @@ STDCALL_ORD(ws2_32, 11, 1) {                                                    
     return b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24;
 #else
     in_addr x{};
-    return a[0] && inet_pton(AF_INET, a.str(0), &x) == 1 ? x.s_addr : 0xFFFFFFFF;
+    return inet_pton(AF_INET, a.text(0).c_str(), &x) == 1 ? x.s_addr : 0xFFFFFFFF;
 #endif
 }
 STDCALL_ORD(ws2_32, 12, 1) {  // inet_ntoa (returns a per-thread static buffer)

@@ -109,7 +109,7 @@ void update() {
     if(!window) return;
     int w=0,h=0; SDL_GetWindowSize(window,&w,&h);
     SDL_Rect safe{0,0,w,h}; SDL_GetWindowSafeArea(window,&safe);
-    if(w!=layout.width || h!=layout.height || safe.x!=lastSafe.x || safe.y!=lastSafe.y || safe.w!=lastSafe.w || safe.h!=lastSafe.h) {
+    if(w!=layout.width || h!=layout.height || safe.x!=lastSafe.x || safe.y!=lastSafe.y || safe.w!=lastSafe.w || safe.h!=lastSafe.h) {  //-V550 whole numbers
         layout.resize(float(w),float(h),{float(safe.x),float(safe.y),float(safe.w),float(safe.h)}); lastSafe=safe;
     }
     bool next=focused && w>0 && h>0 && !hardware();

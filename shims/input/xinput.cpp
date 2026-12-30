@@ -307,7 +307,7 @@ STDCALL_ORD(xinput1_3, 4, 3) {  // XInputGetCapabilities(index, flags, XINPUT_CA
     trace_call(4, idx, 0);
     const uint32_t d = a[2];
     std::memset(rt::host_ptr(d), 0, 20);
-    wr8(d + 0, 1);         // XINPUT_DEVTYPE_GAMEPAD
+    wr8(d + 0, 1);         // XINPUT_DEVTYPE_GAMEPAD  //-V525 the fields of XINPUT_CAPABILITIES
     wr8(d + 1, 1);         // XINPUT_DEVSUBTYPE_GAMEPAD
     wr16(d + 4, 0xF3FF);   // all buttons
     wr8(d + 6, 0xFF);

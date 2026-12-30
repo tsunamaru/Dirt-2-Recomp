@@ -194,7 +194,7 @@ STDCALL(kernel32, ExitProcess, 1) {
 #else
     std::_Exit(int(a[0]));
 #endif
-}
+}  //-V591 std::_Exit does not return
 STDCALL(kernel32, TerminateProcess, 2) {
     rt::log("TerminateProcess(%u)", a[1]);
     // The CRT ends here on an invalid parameter (0xC000000D) or abort: the code
@@ -214,7 +214,7 @@ STDCALL(kernel32, TerminateProcess, 2) {
 #else
     std::_Exit(int(a[1]));
 #endif
-}
+}  //-V591 std::_Exit does not return
 STDCALL(kernel32, FatalAppExitA, 2) { rt::fatal("FatalAppExitA: %s", a.str(1)); }
 STDCALL(kernel32, GetStartupInfoA, 1) {
     std::memset(rt::host_ptr(a[0]), 0, 68);
@@ -255,7 +255,7 @@ STDCALL(kernel32, GetEnvironmentVariableW, 3) {
 }
 STDCALL(kernel32, SetEnvironmentVariableA, 2) { return 1; }
 STDCALL(kernel32, ExpandEnvironmentStringsA, 3) {
-    const std::string s = a.str(0);
+    const std::string s = a.text(0);
     if (a[2] > s.size()) copy_out(a[1], a[2], s);
     return uint32_t(s.size() + 1);
 }
@@ -325,7 +325,7 @@ STDCALL(kernel32, DebugBreak, 0) {
     return 0;
 }
 STDCALL(kernel32, OutputDebugStringA, 1) {
-    std::string s = a.str(0) ? a.str(0) : "";
+    std::string s = a.text(0);
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
     rt::log("ODS: %s", s.c_str());
     return 0;

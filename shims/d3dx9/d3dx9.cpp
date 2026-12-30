@@ -74,8 +74,8 @@ enum Class : uint16_t { C_SCALAR = 0, C_VECTOR = 1, C_MATRIX_ROWS = 2, C_MATRIX_
 struct Constant {
     std::string name;
     uint32_t guest_name = 0;  // name string inside the guest CTAB copy
-    uint16_t set, reg, count;
-    uint16_t cls, type, rows, cols, elements, members;
+    uint16_t set = 0, reg = 0, count = 0;
+    uint16_t cls = 0, type = 0, rows = 0, cols = 0, elements = 0, members = 0;
     uint32_t default_value = 0;  // guest pointer, 0 if none
 };
 
@@ -103,7 +103,7 @@ const Constant* resolve(const Table& t, uint32_t h, uint32_t* element) {
     if (!h) return nullptr;
     const char* name = rt::host_str(h);
     for (const Constant& c : t.constants)
-        if (c.name == name || (name[0] == '$' && c.name == name + 1)) return &c;
+        if (c.name == name || (name[0] == '$' && c.name == name + 1)) return &c;  //-V522 h is not 0
     return nullptr;
 }
 
@@ -136,7 +136,7 @@ bool parse_ctab(uint32_t function, Table& t) {
                     const uint32_t ci = info + 20 * i;
                     Constant c;
                     c.guest_name = b + rd32(ci);
-                    c.name = rt::host_str(c.guest_name);
+                    c.name = rt::guest_str(c.guest_name);
                     c.set = rd16(ci + 4);
                     c.reg = rd16(ci + 6);
                     c.count = rd16(ci + 8);
@@ -155,8 +155,7 @@ bool parse_ctab(uint32_t function, Table& t) {
             p += 4 + size * 4;
             continue;
         }
-        // Only comments precede the first instruction that matters here.
-        if ((tok & 0xFFFF) != 0xFFFE) break;
+        break;  // only comments precede the first instruction that matters here
     }
     return false;
 }
@@ -194,7 +193,7 @@ void upload(const Table& t, uint32_t device, const Constant& c, uint32_t first_r
         }
         case RS_BOOL: {
             std::vector<BOOL> bv(n);
-            for (uint32_t i = 0; i < n; ++i) bv[i] = regs[i * 4] != 0.0f;
+            for (uint32_t i = 0; i < n; ++i) bv[i] = regs[i * 4] != 0.0f;  //-V550 only zero is FALSE
             if (t.pixel) dev->SetPixelShaderConstantB(reg, bv.data(), n);
             else dev->SetVertexShaderConstantB(reg, bv.data(), n);
             break;
@@ -326,7 +325,7 @@ uint32_t ct_get_constant_by_name(X86*, const Args& a) {  // (parent, name)
     const char* name = rt::host_str(a[2]);
     uint32_t r = 0;
     for (uint32_t i = 0; i < t->constants.size() && !r; ++i)
-        if (t->constants[i].name == name || (name[0] == '$' && t->constants[i].name == name + 1)) r = make_handle(i, 0);
+        if (t->constants[i].name == name || (name[0] == '$' && t->constants[i].name == name + 1)) r = make_handle(i, 0);  //-V522 a[2] is not 0
     if (shim::debug_env("DIRT2_LOG_CTAB")) rt::log("ctab %08X GetConstantByName(%08X, %s) -> %08X", a[0], a[1], name, r);
     return r;
 }
@@ -380,7 +379,7 @@ uint32_t ct_set_vector(X86*, const Args& a) {  // (device, handle, D3DXVECTOR4*)
     if (!c) return D3DERR_INVALIDCALL;
     const float* d = fptr(a[3]);
     std::vector<float> regs(d, d + 4);
-    upload(*t, a[1], *c, elem ? elem - 1 : 0, regs);
+    upload(*t, a[1], *c, elem ? elem - 1 : 0, regs);  //-V1004 c was found in t
     return D3D_OK;
 }
 uint32_t ct_set_vector_array(X86*, const Args& a) {  // (device, handle, D3DXVECTOR4*, count)
@@ -390,7 +389,7 @@ uint32_t ct_set_vector_array(X86*, const Args& a) {  // (device, handle, D3DXVEC
     const Constant* c = t ? resolve(*t, a[2], &elem) : nullptr;
     if (!c) return D3DERR_INVALIDCALL;
     const float* d = fptr(a[3]);
-    upload(*t, a[1], *c, elem ? elem - 1 : 0, std::vector<float>(d, d + 4 * a[4]));
+    upload(*t, a[1], *c, elem ? elem - 1 : 0, std::vector<float>(d, d + 4 * a[4]));  //-V1004 c was found in t
     return D3D_OK;
 }
 uint32_t set_matrices(const Args& a, uint32_t count, bool transpose, bool pointers) {
@@ -450,7 +449,8 @@ STDCALL(d3dx9_42, D3DXCompileShader, 10) {
     for (uint32_t i : {7u, 8u, 9u})
         if (a[i]) wr32(a[i], 0);
     for (const BuiltinShader& s : kBuiltinShaders) {
-        if (!fn || !profile || std::strcmp(s.function, fn) || std::strcmp(s.profile, profile)) continue;
+        if (!fn || !profile || std::strcmp(s.function, fn) != 0 || std::strcmp(s.profile, profile) != 0)
+            continue;
         const uint32_t buffer = new_buffer(s.words, s.count * 4);
         if (a[7]) wr32(a[7], buffer);
         if (a[9]) {
@@ -511,7 +511,7 @@ STDCALL(d3dx9_42, D3DXGetShaderInputSemantics, 3) {
 STDCALL(d3dx9_42, D3DXFilterTexture, 4) {
     auto* base = static_cast<IDirect3DBaseTexture9*>(d3d9_host(a[0]));
     if (!base || base->GetType() != D3DRTYPE_TEXTURE) return D3D_OK;
-    auto* tex = static_cast<IDirect3DTexture9*>(base);
+    auto* tex = static_cast<IDirect3DTexture9*>(base);  //-V1114 GetType says so
     const uint32_t src_level = a[2] == 0xFFFFFFFF ? 0 : a[2];
     for (uint32_t level = src_level + 1; level < tex->GetLevelCount(); ++level) {
         D3DSURFACE_DESC sd{}, dd{};

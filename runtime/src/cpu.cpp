@@ -283,7 +283,7 @@ void recomp_cpuid(X86* c) {
             c->edx = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 26);
             break;
         case 0x80000000:
-            c->eax = 0x80000000;
+            c->eax = 0x80000000;  //-V1048 the highest extended leaf, which is this one
             c->ebx = c->ecx = c->edx = 0;
             break;
         default:
@@ -321,7 +321,7 @@ void recomp_wrf80(uint32_t a, double v) {
     } else if (std::isinf(v)) {
         se |= 0x7FFF;
         mant = 0x8000000000000000ull;
-    } else if (v != 0) {
+    } else if (v != 0) {  //-V550 exactly zero
         int e;
         const double f = std::frexp(std::fabs(v), &e);  // f in [0.5, 1)
         mant = uint64_t(std::ldexp(f, 64));

@@ -713,7 +713,7 @@ void RECOMP_FN ctx_map(X86* c) {
             }
         }
 #endif
-        if (!already_mapped) {
+        if (!already_mapped) {  //-V547 set above on Switch and Android
             m = {};
             hr = self->Map(actual, sub, D3D11_MAP(type), a[4], &m);
         }
@@ -1094,9 +1094,9 @@ void RECOMP_FN swap_get_desc(X86* c) {
 // as the D3D9 bridge does, so both renderers' scripted runs can be compared.
 void capture(IDXGISwapChain* sc, uint32_t frame) {
     static const char* dir = shim::debug_env("DIRT2_SCREENSHOT_DIR");
-    static const uint32_t every = shim::debug_env("DIRT2_SCREENSHOT_EVERY") ? std::atoi(shim::debug_env("DIRT2_SCREENSHOT_EVERY")) : 120;
-    static const uint32_t from = shim::debug_env("DIRT2_SCREENSHOT_FROM") ? std::atoi(shim::debug_env("DIRT2_SCREENSHOT_FROM")) : 0;
-    static const uint32_t count = shim::debug_env("DIRT2_SCREENSHOT_COUNT") ? std::atoi(shim::debug_env("DIRT2_SCREENSHOT_COUNT")) : 0;
+    static const uint32_t every = shim::debug_env_number("DIRT2_SCREENSHOT_EVERY", 120);
+    static const uint32_t from = shim::debug_env_number("DIRT2_SCREENSHOT_FROM");
+    static const uint32_t count = shim::debug_env_number("DIRT2_SCREENSHOT_COUNT");
     if (!dir || !every || frame < from || frame % every || (count && (frame - from) / every >= count)) return;
     static bool made = false;
     if (!made) {

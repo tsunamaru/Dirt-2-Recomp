@@ -109,7 +109,7 @@ STDCALL(advapi32, RegQueryValueExA, 6) {
     std::lock_guard lk(g_reg_mu);
     auto it = g_keys.find(root_name(a[0]));
     if (it == g_keys.end()) return ERROR_FILE_NOT_FOUND;
-    const std::string name = lower(a.str(1) ? a.str(1) : "");
+    const std::string name = lower(a.text(1));
     if (reg_trace()) rt::log("reg: query %s\\%s", it->first.c_str(), name.c_str());
     auto v = it->second.values.find(name);
     if (v == it->second.values.end()) return ERROR_FILE_NOT_FOUND;
@@ -127,7 +127,7 @@ STDCALL(advapi32, RegSetValueExA, 6) {
     std::lock_guard lk(g_reg_mu);
     auto it = g_keys.find(root_name(a[0]));
     if (it == g_keys.end()) return ERROR_INVALID_HANDLE;
-    const std::string name = lower(a.str(1) ? a.str(1) : "");
+    const std::string name = lower(a.text(1));
     const uint8_t* p = rt::host_ptr(a[4]);
     it->second.values[name].assign(p, p + a[5]);
     it->second.types[name] = a[3];
@@ -187,7 +187,7 @@ STDCALL(shell32, CommandLineToArgvW, 2) {
 
 // ---- shlwapi ----
 STDCALL(shlwapi, PathRemoveFileSpecA, 1) {
-    std::string s = a.str(0);
+    const std::string s = a.text(0);
     const size_t p = s.find_last_of("\\/");
     if (p == std::string::npos) return 0;
     wr8(a[0] + uint32_t(p == 2 && s[1] == ':' ? 3 : p), 0);
@@ -202,6 +202,7 @@ STDCALL(shlwapi, PathStripPathW, 1) {
 STDCALL(shlwapi, StrStrIA, 2) {
     const char* hay = a.str(0);
     const char* needle = a.str(1);
+    if (!hay || !needle || !*needle) return 0;  // as Windows does
     const size_t n = std::strlen(needle);
     for (const char* p = hay; *p; ++p)
         if (strncasecmp(p, needle, n) == 0) return a[0] + uint32_t(p - hay);

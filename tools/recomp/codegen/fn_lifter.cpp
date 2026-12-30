@@ -391,7 +391,7 @@ void FnLifter::fuse() {
 
 void FnLifter::liveness() {
     bool changed = true;
-    while (changed) {
+    while (changed) {  //-V1044 until nothing changes
         changed = false;
         for (size_t bi = blocks_.size(); bi-- > 0;) {
             LBlock& lb = blocks_[bi];
@@ -471,7 +471,7 @@ void FnLifter::emit_terminator(LBlock& lb, size_t bi) {
             fall(b.succ[0]);
             break;
         case BlockEnd::CondJump: {
-            const int cc = cc_of(last->in.mnem());
+            const int cc = cc_of(last->in.mnem());  //-V522 the block ends in the jump
             const uint32_t taken = b.succ[0];
             std::string c;
             if (cc >= 0) {

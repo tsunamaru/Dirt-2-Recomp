@@ -14,12 +14,12 @@ int main() {
     assert(!can_commit(total-page,2*page,total,guard,page));
     assert(!can_commit(guard,UINT64_MAX,total,guard,page));
     assert(!can_commit(guard,0,total,guard,page));
-    assert(!can_commit(guard,page,total,guard,3));
+    assert(!can_commit(guard,page,total,guard,3));  //-V547 all checked at compile time as well
     assert(!can_commit(guard+1,page,total,guard,page));
     static_assert(kSwitch2HeapAlignment==0x10000);
     // Arena-style allocator: reject excessive alignment despite available size.
     // The successful pointer deliberately lacks the old 2 MiB alignment.
-    auto* pointer=reinterpret_cast<void*>(0x400010000ull);
+    auto* pointer=reinterpret_cast<void*>(0x400010000ull);  //-V566 only compared, never used
     unsigned allocations=0,protections=0,releases=0;
     auto allocate=[&](std::size_t align,std::size_t bytes) { ++allocations; assert(bytes==total); return align<=0x10000 ? pointer : nullptr; };
     auto protect=[&](void* p,std::size_t bytes)->std::uint32_t { ++protections; assert(p==pointer && bytes==total); return 0; };

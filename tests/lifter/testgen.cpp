@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
         std::cerr << "cannot write " << argv[3] << "\n";
         return 1;
     }
-    if (stats.unimplemented) {
+    if (stats.unimplemented) {  //-V547 FnLifter counts them
         std::cerr << "warning: " << stats.unimplemented << " unimplemented instruction sites in test cases\n";
         for (auto& [m, n] : stats.unimpl_by_mnemonic) std::cerr << "  " << m << " x" << n << "\n";
     }

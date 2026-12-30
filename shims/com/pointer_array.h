@@ -39,5 +39,5 @@ public:
         return result;
     }
     Pointer* data() { return !size ? nullptr : (size <= Capacity ? local.data() : overflow.data()); }
-    Pointer& operator[](uint32_t i) { return data()[i]; }
+    Pointer& operator[](uint32_t i) { return data()[i]; }  //-V522 i < size, so there is data
 };

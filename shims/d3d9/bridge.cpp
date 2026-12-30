@@ -168,7 +168,7 @@ void present_window(const D3DPRESENT_PARAMETERS& p, platform::Window window, boo
 }
 
 template <>
-struct Arg<D3DPRESENT_PARAMETERS*> {
+struct Arg<D3DPRESENT_PARAMETERS*> {  //-V730 always made as Arg{slot}
     static constexpr bool unsafe = false;
     uint32_t s;
     D3DPRESENT_PARAMETERS v{};
@@ -207,7 +207,7 @@ struct Arg<D3DPRESENT_PARAMETERS*> {
 };
 
 template <>
-struct Arg<D3DDEVICE_CREATION_PARAMETERS*> {
+struct Arg<D3DDEVICE_CREATION_PARAMETERS*> {  //-V730 always made as Arg{slot}
     static constexpr bool unsafe = false;
     uint32_t s;
     D3DDEVICE_CREATION_PARAMETERS v{};
@@ -483,7 +483,7 @@ std::string g_manual_dir;
 bool g_manual_errors = false;
 
 uint32_t dump_frame() {
-    static const uint32_t f = shim::debug_env("DIRT2_FRAME_DUMP") ? uint32_t(std::atoi(shim::debug_env("DIRT2_FRAME_DUMP"))) : 0;
+    static const uint32_t f = shim::debug_env_number("DIRT2_FRAME_DUMP");
     return f;
 }
 
@@ -523,7 +523,7 @@ void arm_manual_dump(uint32_t presented) {
 }
 
 struct DumpEntry {
-    IDirect3DSurface9* surface;
+    IDirect3DSurface9* surface = nullptr;
     uint32_t draws = 0;
     std::vector<std::string> shaders;
     std::string inputs;  // of the first draw
@@ -741,7 +741,7 @@ bool dump_write(IDirect3DDevice9* dev, uint32_t frame, bool manual) {
                     std::fclose(f);
                 } else ++failures;
             }
-            sys->UnlockRect();
+            sys->UnlockRect();  //-V595 ok: LockRect above succeeded on it
             std::snprintf(path, sizeof path, "%s/%02zu_%ux%u_fmt%u.bmp", dir.c_str(), k + 1, d.Width, d.Height, uint32_t(d.Format));
             if (std::FILE* f = std::fopen(path, "wb")) {
                 const uint32_t size = d.Width * 4 * d.Height;
@@ -918,7 +918,7 @@ void RECOMP_FN dev_draw_primitive(X86* c) {  // (type, start vertex, count)
                 HRESULT h4 = rtgt && sys ? self->GetRenderTargetData(rtgt, sys) : E_FAIL;
                 uint64_t gsum = 0;
                 D3DLOCKED_RECT lr{};
-                if (SUCCEEDED(h4) && SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
+                if (SUCCEEDED(h4) && SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {  //-V1004 h4 fails without it
                     for (int x = 0; x < 256; ++x) gsum += static_cast<const uint8_t*>(lr.pBits)[128 * lr.Pitch + x * 4 + 2];
                     sys->UnlockRect();
                 }
@@ -1098,7 +1098,7 @@ void RECOMP_FN d3d_get_adapter_display_mode(X86* c) {  // (this, adapter, D3DDIS
     const auto& modes = platform::display_modes();
     const platform::DisplayMode* native = &modes[0];
     for (const auto& m : modes)
-        if (m.scale == 1.0f) native = &m;
+        if (m.scale == 1.0f) native = &m;  //-V550 set from the same literal
     if (a[1] != 0 || !a[2]) {
         c->eax = uint32_t(D3DERR_INVALIDCALL);
     } else {
@@ -1160,9 +1160,9 @@ void RECOMP_FN d3d_get_adapter_monitor(X86* c) {
 // buffer as BMP every n presents; frame rate is logged every 300 presents.
 void capture_back_buffer(IDirect3DDevice9* dev, uint32_t frame, const char* manual_path = nullptr) {
     static const char* dir = shim::debug_env("DIRT2_SCREENSHOT_DIR");
-    static const uint32_t every = shim::debug_env("DIRT2_SCREENSHOT_EVERY") ? std::atoi(shim::debug_env("DIRT2_SCREENSHOT_EVERY")) : 120;
-    static const uint32_t from = shim::debug_env("DIRT2_SCREENSHOT_FROM") ? std::atoi(shim::debug_env("DIRT2_SCREENSHOT_FROM")) : 0;
-    static const uint32_t count = shim::debug_env("DIRT2_SCREENSHOT_COUNT") ? std::atoi(shim::debug_env("DIRT2_SCREENSHOT_COUNT")) : 0;
+    static const uint32_t every = shim::debug_env_number("DIRT2_SCREENSHOT_EVERY", 120);
+    static const uint32_t from = shim::debug_env_number("DIRT2_SCREENSHOT_FROM");
+    static const uint32_t count = shim::debug_env_number("DIRT2_SCREENSHOT_COUNT");
     if (!manual_path && (!dir || !every || frame < from || frame % every)) return;
     if (!manual_path && count && frame >= from + count * every) return;
     static const bool made = [] {
@@ -1182,7 +1182,7 @@ void capture_back_buffer(IDirect3DDevice9* dev, uint32_t frame, const char* manu
         if (SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
             char path[512];
             if (manual_path) std::snprintf(path, sizeof path, "%s", manual_path);
-            else std::snprintf(path, sizeof path, "%s/frame_%06u.bmp", dir, frame);
+            else std::snprintf(path, sizeof path, "%s/frame_%06u.bmp", dir, frame);  //-V576 without manual_path, dir is set
             if (FILE* f = std::fopen(path, "wb")) {
                 const uint32_t row = d.Width * 4, size = row * d.Height;
                 uint8_t hdr[54] = {'B', 'M'};

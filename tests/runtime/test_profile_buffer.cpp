@@ -20,7 +20,7 @@ int main() {
             written.append(data, size);
         });
     });
-    while (!writing) std::this_thread::yield();
+    while (!writing) std::this_thread::yield();  //-V776 the other thread changes it
     assert(queue.append("next", 4));
     submitted = true;
     drain.join();

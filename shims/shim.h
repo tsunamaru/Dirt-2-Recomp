@@ -9,6 +9,8 @@
 // imports use STDCALL_ORD(ws2_32, 23, 3).
 #pragma once
 
+//-V::524 Many Win32 exports do the same as another one: A and W forms, aliases.
+
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -33,6 +35,7 @@
 #undef ERROR_FILE_EXISTS
 #undef ERROR_INVALID_PARAMETER
 #undef ERROR_INSUFFICIENT_BUFFER
+#undef ERROR_INVALID_NAME
 #undef ERROR_MOD_NOT_FOUND
 #undef ERROR_PROC_NOT_FOUND
 #undef ERROR_ALREADY_EXISTS
@@ -50,6 +53,7 @@ struct Args {
     X86* c;
     uint32_t operator[](int i) const { return rd32(c->esp + 4 + 4 * i); }
     const char* str(int i) const { return rt::host_str((*this)[i]); }
+    std::string text(int i) const { return rt::guest_str((*this)[i]); }  // empty for NULL
     template <typename T>
     T* ptr(int i) const { return (*this)[i] ? reinterpret_cast<T*>(rt::host_ptr((*this)[i])) : nullptr; }
 };
@@ -108,7 +112,7 @@ constexpr uint32_t kCurrentThread = 0xFFFFFFFE;
 enum : uint32_t {
     ERROR_SUCCESS = 0, ERROR_FILE_NOT_FOUND = 2, ERROR_PATH_NOT_FOUND = 3, ERROR_ACCESS_DENIED = 5,
     ERROR_INVALID_HANDLE = 6, ERROR_NOT_ENOUGH_MEMORY = 8, ERROR_NO_MORE_FILES = 18, ERROR_HANDLE_EOF = 38,
-    ERROR_NOT_SUPPORTED = 50, ERROR_FILE_EXISTS = 80, ERROR_INVALID_PARAMETER = 87, ERROR_INSUFFICIENT_BUFFER = 122,
+    ERROR_NOT_SUPPORTED = 50, ERROR_FILE_EXISTS = 80, ERROR_INVALID_PARAMETER = 87, ERROR_INSUFFICIENT_BUFFER = 122, ERROR_INVALID_NAME = 123,
     ERROR_MOD_NOT_FOUND = 126, ERROR_PROC_NOT_FOUND = 127, ERROR_ALREADY_EXISTS = 183, ERROR_ENVVAR_NOT_FOUND = 203,
     ERROR_MORE_DATA = 234, ERROR_NO_MORE_ITEMS = 259, ERROR_IO_PENDING = 997, ERROR_CANCELLED = 1223, ERROR_CALL_NOT_IMPLEMENTED = 120,
 };

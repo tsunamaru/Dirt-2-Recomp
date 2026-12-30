@@ -21,7 +21,7 @@ void trace_call(const char* sym, uint32_t ret_addr, const Args& a, uint32_t resu
 namespace {
 
 struct Export {
-    ShimFn fn;
+    ShimFn fn = nullptr;
     uint32_t thunk = 0;
 };
 

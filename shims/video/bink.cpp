@@ -109,7 +109,7 @@ bool g_audio_init = false;
 #define BINK(name, bytes) SHIM_DEFINE(imp_binkw32__##name##_##bytes, binkw32, "_" #name "@" #bytes, 0, bytes)
 
 BINK(BinkOpen, 8) {  // (const char* name, flags) -> HBINK
-    const std::string win = a.str(0) ? a.str(0) : "";
+    const std::string win = a.text(0);
     const std::string host = vfs::host_path(win);
     auto p = std::make_shared<Player>();
     // The start-up stings (publisher and hardware logos) are skipped: the clip

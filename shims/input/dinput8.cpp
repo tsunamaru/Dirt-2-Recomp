@@ -24,7 +24,7 @@ const uint8_t kSysGuidTail[12] = {0xA0, 0xD5, 0xCF, 0x11, 0xBF, 0xC7, 0x44, 0x45
 
 enum class DevKind { Keyboard, Mouse };
 struct Device {
-    DevKind kind;
+    DevKind kind = DevKind::Keyboard;
     uint32_t data_size = 0;
 };
 std::mutex g_mu;

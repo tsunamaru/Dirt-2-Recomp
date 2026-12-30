@@ -143,8 +143,9 @@ struct States {
         return -1;
     }
     long child(size_t n, const char* node_name) const {
+        const size_t first = nodes[6 * n + 5];
         for (uint32_t k = 0; k < nodes[6 * n + 4]; ++k)
-            if (name(nodes[6 * n + 5] + k) == node_name) return long(nodes[6 * n + 5] + k);
+            if (name(first + k) == node_name) return long(first + k);
         return -1;
     }
 };
@@ -291,8 +292,9 @@ void install_menu_patches(bool metalfx_row) {
             return;
         }
     }
-    g_metalfx_text = rt::heap_alloc(uint32_t(std::strlen(kMetalFxText) + 1), true);
-    std::memcpy(rt::host_ptr(g_metalfx_text), kMetalFxText, std::strlen(kMetalFxText));
+    const uint32_t text_size = uint32_t(std::strlen(kMetalFxText) + 1);
+    g_metalfx_text = rt::heap_alloc(text_size);
+    std::memcpy(rt::host_ptr(g_metalfx_text), kMetalFxText, text_size);
     for (const Patch& p : patches)
         vfs::set_override(p.rel, dir + "/" + std::filesystem::path(p.rel).filename().string());
     rt::log("menu: MetalFX row added to the graphics options");

@@ -48,7 +48,7 @@ int main() {
     recomp_call(&cpu, 0x00400000);
     assert(cpu.eax == 42);
     alignas(16) uint8_t stack[16]{};
-    recomp_mem = stack;
+    recomp_mem = stack;  //-V507 only used while it lives
     wr32(cpu.esp, 0x12345678);
     rt::profile_indirect_context = 17;
     rt::profile_indirect_enabled = true;
