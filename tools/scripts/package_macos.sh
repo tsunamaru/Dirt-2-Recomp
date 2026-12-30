@@ -73,6 +73,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.racing-games</string>
 <key>LSSupportsGameMode</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>DiRT 2 finds and plays with other computers on your local network.</string>
 <key>NSHighResolutionCapable</key><true/>
 $ICON_KEY
 </dict></plist>

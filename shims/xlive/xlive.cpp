@@ -1,4 +1,5 @@
-// Games for Windows Live, offline. One local profile ("Player") is signed in,
+// Games for Windows Live, offline (its network half is in xnet.cpp and xsession.cpp, for
+// LAN play). One local profile ("Player") is signed in,
 // online services report failure, enumerations are empty, protected data is
 // stored in the clear. Asynchronous calls complete immediately: XOVERLAPPED
 // gets its result, its event is signalled, and ERROR_IO_PENDING is returned,
@@ -11,8 +12,11 @@
 // frame silently (XUserCheckPrivilege did exactly that), so check new ones with
 // a --check-esp build.
 #include <atomic>
-#include <mutex>
+#include <cstdio>
+#include <filesystem>
 #include <memory>
+#include <mutex>
+#include <random>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -21,27 +25,33 @@
 #include <SDL3/SDL.h>
 #endif
 
-#include "../shim.h"
+#include "live.h"
 #include "../../platform/platform.h"
+#include "../vfs.h"
 
 using namespace shim;
+using namespace shim::live;
 
 namespace {
 
-constexpr uint32_t S_OK = 0, E_FAIL = 0x80004005, E_NOTIMPL = 0x80004001;
+constexpr uint32_t S_OK = 0, E_FAIL = 0x80004005;
 constexpr uint32_t ERROR_NO_SUCH_USER = 0x525, ERROR_NOT_LOGGED_ON = 0x4E5, ERROR_FUNCTION_FAILED = 0x65B;
 constexpr uint32_t XN_SYS_SIGNINCHANGED = 0x0000000A;
-constexpr uint64_t kXuid = 0xE000007300000001ull;  // offline XUID
-const char* const kUserName = "Player";
+const char* const kUserName = "Player";  // the game shows the driver's name from the career instead
 
 std::atomic<uint32_t> g_next_handle{0x0F000010};
 std::atomic<bool> g_signin_notified{false};
 
 uint32_t new_handle() { return g_next_handle += 4; }
 
+// PBuffers: [size][data...]
+std::mutex g_pb_mu;
+
+}  // namespace
+
 // Completes an XOVERLAPPED: InternalLow (+0) result, InternalHigh (+4)
 // bytes/items, hEvent (+12), dwExtendedError (+24).
-uint32_t complete(uint32_t ov, uint32_t result, uint32_t info = 0) {  //-V1071 a request finished in the background returns to nobody
+uint32_t live::complete(uint32_t ov, uint32_t result, uint32_t info) {
     if (!ov) return result;
     wr32(ov + 0, result);
     wr32(ov + 4, info);
@@ -50,10 +60,30 @@ uint32_t complete(uint32_t ov, uint32_t result, uint32_t info = 0) {  //-V1071 a
     return ERROR_IO_PENDING;
 }
 
-// PBuffers: [size][data...]
-std::mutex g_pb_mu;
-
-}  // namespace
+// Players in a LAN game are told apart by it, so every computer makes up its own once and
+// keeps it next to the settings. Saved games do not depend on it.
+uint64_t live::local_xuid() {
+    static const uint64_t xuid = [] {
+        const std::string file = vfs::data_dir() + "/player_id.txt";
+        unsigned id = 0;
+        if (FILE* f = std::fopen(file.c_str(), "r")) {
+            if (std::fscanf(f, "%8x", &id) != 1) id = 0;
+            std::fclose(f);
+        }
+        if (!id) {
+            std::random_device rd;
+            while (!id) id = uint32_t(rd());
+            std::error_code ec;
+            std::filesystem::create_directories(vfs::data_dir(), ec);
+            if (FILE* f = std::fopen(file.c_str(), "w")) {
+                std::fprintf(f, "%08x\n", id);
+                std::fclose(f);
+            }
+        }
+        return 0xE000007300000000ull | id;  // an offline XUID
+    }();
+    return xuid;
+}
 
 // ---- lifecycle ----
 STDCALL_ORD(xlive, 5297, 2) { return S_OK; }   // XLiveInitializeEx
@@ -83,6 +113,8 @@ STDCALL_ORD(xlive, 1083, 3) {  // XGetOverlappedResult(ov, *result, wait)
     return rd32(a[0]);
 }
 
+STDCALL_ORD(xlive, 29, 0) { return new_handle(); }  // XWSACreateEvent
+
 // ---- notifications ----
 STDCALL_ORD(xlive, 5270, 2) { return new_handle(); }  // XNotifyCreateListener
 STDCALL_ORD(xlive, 651, 4) {  // XNotifyGetNext(h, filter, *id, *param)
@@ -105,7 +137,7 @@ STDCALL_ORD(xlive, 5267, 3) {  // XUserGetSigninInfo(user, flags, *info)
     if (a[0] != 0) return ERROR_NO_SUCH_USER;
     const uint32_t i = a[2];
     std::memset(rt::host_ptr(i), 0, 40);
-    wr64(i + 0, kXuid);
+    wr64(i + 0, local_xuid());
     wr32(i + 12, 1);  // eXUserSigninState_SignedInLocally
     copy_out(i + 24, 16, kUserName);
     return 0;
@@ -221,26 +253,7 @@ STDCALL_ORD(xlive, 5266, 9) {
 STDCALL_ORD(xlive, 5275, 1) { return 0; }  // XShowFriendsUI
 STDCALL_ORD(xlive, 5365, 5) { return 0; }  // XShowMarketplaceUI
 
-// ---- sessions and online: not available offline ----
-STDCALL_ORD(xlive, 5300, 8) { return complete(a[6], ERROR_FUNCTION_FAILED); }   // XSessionCreate
-STDCALL_ORD(xlive, 5317, 6) { return complete(a[5], 0); }                       // XSessionWriteStats
-STDCALL_ORD(xlive, 5318, 3) { return complete(a[2], 0); }                       // XSessionStart
-STDCALL_ORD(xlive, 5319, 11) { return complete(a[10], ERROR_FUNCTION_FAILED); } // XSessionSearchEx
-STDCALL_ORD(xlive, 5320, 6) { return complete(a[5], ERROR_FUNCTION_FAILED); }   // XSessionSearchByID
-STDCALL_ORD(xlive, 5321, 10) { return complete(a[9], ERROR_FUNCTION_FAILED); }  // XSessionSearch
-STDCALL_ORD(xlive, 5322, 5) { return complete(a[4], 0); }                       // XSessionModify
-STDCALL_ORD(xlive, 5323, 4) { return complete(a[3], ERROR_FUNCTION_FAILED); }   // XSessionMigrateHost
-STDCALL_ORD(xlive, 5325, 4) { return complete(a[3], 0); }                       // XSessionLeaveLocal
-STDCALL_ORD(xlive, 5326, 5) { return complete(a[4], 0); }                       // XSessionJoinRemote
-STDCALL_ORD(xlive, 5327, 5) { return complete(a[4], 0); }                       // XSessionJoinLocal
-STDCALL_ORD(xlive, 5328, 4) { return complete(a[3], ERROR_FUNCTION_FAILED); }   // XSessionGetDetails
-STDCALL_ORD(xlive, 5329, 2) { return complete(a[1], 0); }                       // XSessionFlushStats
-STDCALL_ORD(xlive, 5330, 2) { return complete(a[1], 0); }                       // XSessionDelete
-STDCALL_ORD(xlive, 5332, 2) { return complete(a[1], 0); }                       // XSessionEnd
-STDCALL_ORD(xlive, 5333, 7) { return complete(a[6], ERROR_FUNCTION_FAILED); }   // XSessionArbitrationRegister
-STDCALL_ORD(xlive, 5336, 4) { return complete(a[3], 0); }                       // XSessionLeaveRemote
-STDCALL_ORD(xlive, 5342, 4) { return complete(a[3], ERROR_FUNCTION_FAILED); }   // XSessionModifySkill
-STDCALL_ORD(xlive, 5343, 5) { return complete(a[4], ERROR_FUNCTION_FAILED); }   // XSessionCalculateSkill
+// ---- online storage and invitations: gone (sessions are in xsession.cpp) ----
 STDCALL_ORD(xlive, 5315, 2) { return ERROR_FUNCTION_FAILED; }                   // XInviteGetAcceptedInfo
 STDCALL_ORD(xlive, 5305, 5) { return complete(a[4], ERROR_FUNCTION_FAILED); }   // XStorageUploadFromMemory
 STDCALL_ORD(xlive, 5309, 8) { return ERROR_FUNCTION_FAILED; }                   // XStorageBuildServerPathByXuid
@@ -302,63 +315,3 @@ STDCALL_ORD(xlive, 5295, 4) {  // XLivePBufferSetByteArray(buf, offset, src, siz
     std::memcpy(rt::host_ptr(a[0] + 4 + a[1]), rt::host_ptr(a[2]), a[3]);
     return S_OK;
 }
-
-// ---- XNet: loopback only ----
-STDCALL_ORD(xlive, 51, 1) { return 0; }   // XNetStartup
-STDCALL_ORD(xlive, 52, 0) { return 0; }   // XNetCleanup
-STDCALL_ORD(xlive, 54, 2) { return 0; }   // XNetCreateKey
-STDCALL_ORD(xlive, 55, 2) { return 0; }   // XNetRegisterKey
-STDCALL_ORD(xlive, 56, 1) { return 0; }   // XNetUnregisterKey
-STDCALL_ORD(xlive, 57, 3) {               // XNetXnAddrToInAddr(xnaddr, xnkid, *in_addr)
-    if (a[2]) wr32(a[2], 0x0100007F);
-    return 0;
-}
-STDCALL_ORD(xlive, 58, 3) { return 1; }   // XNetServerToInAddr
-STDCALL_ORD(xlive, 60, 3) { return 1; }   // XNetInAddrToXnAddr
-STDCALL_ORD(xlive, 63, 1) { return 0; }   // XNetUnregisterInAddr
-STDCALL_ORD(xlive, 64, 2) { return 1; }   // XNetXnAddrToMachineId
-STDCALL_ORD(xlive, 65, 1) { return 0; }   // XNetConnect
-STDCALL_ORD(xlive, 66, 1) { return 2; }   // XNetGetConnectStatus: XNET_CONNECT_STATUS_CONNECTED
-STDCALL_ORD(xlive, 67, 3) { return 11001; }  // XNetDnsLookup: WSAHOST_NOT_FOUND
-STDCALL_ORD(xlive, 68, 1) { return 0; }   // XNetDnsRelease
-STDCALL_ORD(xlive, 69, 5) { return 1; }   // XNetQosListen
-STDCALL_ORD(xlive, 70, 12) { return 1; }  // XNetQosLookup
-STDCALL_ORD(xlive, 72, 1) { return 0; }   // XNetQosRelease
-STDCALL_ORD(xlive, 73, 1) {               // XNetGetTitleXnAddr(*xnaddr)
-    if (a[0]) {
-        std::memset(rt::host_ptr(a[0]), 0, 36);
-        wr32(a[0], 0x0100007F);
-    }
-    return 4;  // XNET_GET_XNADDR_STATIC
-}
-STDCALL_ORD(xlive, 75, 0) { return 0; }   // XNetGetEthernetLinkStatus: no link (offline)
-STDCALL_ORD(xlive, 84, 1) { return 0; }   // XNetSetSystemLinkPort
-
-// ---- XSockets: network down (system link disabled) ----
-constexpr uint32_t SOCKET_ERROR = 0xFFFFFFFF, WSAENETDOWN = 10050;
-STDCALL_ORD(xlive, 1, 2) { return 0; }                // XWSAStartup
-STDCALL_ORD(xlive, 2, 0) { return 0; }                // XWSACleanup
-STDCALL_ORD(xlive, 3, 3) { return SOCKET_ERROR; }     // XCreateSocket
-STDCALL_ORD(xlive, 4, 1) { return 0; }                // XSocketClose
-STDCALL_ORD(xlive, 6, 3) { return SOCKET_ERROR; }     // XSocketIOCTLSocket
-STDCALL_ORD(xlive, 7, 5) { return SOCKET_ERROR; }     // XSocketSetSockOpt
-STDCALL_ORD(xlive, 9, 3) { return SOCKET_ERROR; }     // XSocketGetSockName
-STDCALL_ORD(xlive, 11, 3) { return SOCKET_ERROR; }    // XSocketBind
-STDCALL_ORD(xlive, 12, 3) { return SOCKET_ERROR; }    // XSocketConnect
-STDCALL_ORD(xlive, 13, 2) { return SOCKET_ERROR; }    // XSocketListen
-STDCALL_ORD(xlive, 14, 3) { return SOCKET_ERROR; }    // XSocketAccept
-STDCALL_ORD(xlive, 15, 5) { return SOCKET_ERROR; }    // XSocketSelect
-STDCALL_ORD(xlive, 16, 5) { return 0; }               // XSocketWSAGetOverlappedResult
-STDCALL_ORD(xlive, 18, 4) { return SOCKET_ERROR; }    // XSocketRecv
-STDCALL_ORD(xlive, 20, 6) { return SOCKET_ERROR; }    // XSocketRecvFrom
-STDCALL_ORD(xlive, 21, 9) { return SOCKET_ERROR; }    // XSocketWSARecvFrom
-STDCALL_ORD(xlive, 22, 4) { return SOCKET_ERROR; }    // XSocketSend
-STDCALL_ORD(xlive, 24, 6) { return SOCKET_ERROR; }    // XSocketSendTo
-STDCALL_ORD(xlive, 25, 9) { return SOCKET_ERROR; }    // XSocketWSASendTo
-STDCALL_ORD(xlive, 27, 0) { return WSAENETDOWN; }     // XSocketWSAGetLastError
-STDCALL_ORD(xlive, 29, 0) { return new_handle(); }    // XSocketWSACreateEvent
-STDCALL_ORD(xlive, 30, 1) { return 1; }               // XSocketWSACloseEvent
-STDCALL_ORD(xlive, 32, 1) { return 1; }               // XSocketWSAResetEvent
-STDCALL_ORD(xlive, 33, 5) { return 0x102; }           // XSocketWSAWaitForMultipleEvents: timeout
-STDCALL_ORD(xlive, 38, 1) { return uint32_t(__builtin_bswap16(uint16_t(a[0]))); }  // XSocketNTOHS
-STDCALL_ORD(xlive, 40, 1) { return uint32_t(__builtin_bswap16(uint16_t(a[0]))); }  // XSocketHTONS

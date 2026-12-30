@@ -151,7 +151,34 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - Unicorn 2.1.1 (lifter tests) does not configure itself under `C:\Program Files`: its
   `configure` needs the compiler's short path, then `create_config` for `config-host.h` and
   `x86_64-softmmu/config-target.h`, and `CONFIG_INT128`.
-- Not checked yet: a full career session, wheels, online features, other PCs.
+- LAN play (README, "Multiplayer on a local network"). The game finds LAN hosts with a
+  broadcast of its own and then talks peer to peer; no server is involved. It only needed
+  the GFWL calls under it:
+  - `shims/xlive/lan_link.cpp`: one UDP port (50010 to 50013) carries all of the game's own
+    ports, a TCP one of the same number its streams. No guest code: tested alone by
+    `lan_link` in `tests/windows` (it runs on the Mac too, see the top of the test).
+    Peers are known by a random machine id, not by their address. Copies on one computer
+    talk over loopback: firewalls may stop packets to its other addresses.
+  - Wi-Fi held the search broadcast back for up to 9 s. So a copy announces itself once a
+    second while LAN play is in use, and broadcasts also go directly to the copies known.
+  - `xnet.cpp` (addresses, keys, quality of service, sockets) and `xsession.cpp`. The port
+    is opened when the player chooses "Local network" (`XNetGetEthernetLinkStatus`).
+  - The host also listens for streams (port 1000) and does not accept players if it cannot.
+  - Players are told apart by their XUID: every computer makes one up and keeps it in
+    `player_id.txt` in the data folder. Saves made with another XUID load.
+    The names in the lobby are the career's driver names.
+  - Cars: the state of each is sent and corrected, not only its controls. Measured between
+    two copies on one PC: 0.3 to 0.4 m apart on average, 2 m for a moment in a crash.
+  - `DIRT2_AUTOPILOT=1` (`shims/misc/autopilot.cpp`): the AI drives, for tests by one person.
+  Checked with two copies on one Windows PC (D3D11): quick match, a whole Croatia rally
+  with the AI in both cars, the same results on both, back to the lobby and into the next
+  race; leaving and joining again; the host's process killed in the lobby (the other copy
+  takes over as host). "Online" says that LIVE is not signed in. `lan_link.cpp` alone also
+  between the PC and the Mac, both ways (4 to 6 ms), and under the Mac's address and thread
+  sanitizers. Not yet: a race between the PC and the Mac, more than two players, D3D9.
+  The Mac's build was only checked for syntax. Seen once: the track details in the lobby
+  stay empty for a player who leaves and joins the same game again.
+- Not checked yet: a full career session, wheels, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)
 

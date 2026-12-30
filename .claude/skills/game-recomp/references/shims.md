@@ -12,7 +12,7 @@ archive pulls in only referenced members).
 | kernel32 (186) | POSIX/host: waitables, threads, critical sections, TLS, heaps, virtual memory, files with overlapped I/O, paths, locale/code pages, time, SEH. Also the CRT's dynamically resolved APIs (`Fls*`, `EncodePointer`) |
 | user32 / gdi32 | Headless window table and message queue, synchronous `WM_NCCREATE`/`WM_CREATE`, display modes |
 | advapi32 | In-memory registry, per run (`DIRT2_LOG_REG` logs it) |
-| xlive (GFWL, 134 ordinals) | Always offline with one signed-in local profile. Async calls complete through XOVERLAPPED |
+| xlive (GFWL, 134 ordinals) | One signed-in local profile, online services fail. Async calls complete through XOVERLAPPED. LAN play: XNet addresses and X* sockets over one UDP/TCP port (`lan_link.cpp`) |
 | ws2_32 | Network reported down (the online services are gone) |
 | xinput1_3 / dinput8 | SDL3 gamepads and keyboard |
 | binkw32 | A real Bink player on FFmpeg (`binkvideo` + `binkaudio` only) |

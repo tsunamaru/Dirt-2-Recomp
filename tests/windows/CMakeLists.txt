@@ -41,3 +41,11 @@ set_tests_properties(windows_fatal PROPERTIES
   PASS_REGULAR_EXPRESSION "FATAL.*test message 7.*ebx=70000000.*stack:.*${_trace}.*exit code 00000003")
 set_property(TEST windows_memory windows_threads windows_frames windows_files windows_network
   windows_crash windows_guest_crash windows_overflow windows_fatal PROPERTY TIMEOUT 30)
+
+# LAN play: copies of the game finding and talking to each other.
+add_executable(lan_link "${_root}/tests/xlive/test_lan_link.cpp" "${_root}/shims/xlive/lan_link.cpp")
+target_include_directories(lan_link PRIVATE "${_root}")
+target_compile_options(lan_link PRIVATE -Wall -Wextra)
+target_link_libraries(lan_link PRIVATE ws2_32 iphlpapi)
+add_test(NAME lan_link COMMAND lan_link)
+set_tests_properties(lan_link PROPERTIES TIMEOUT 60 RUN_SERIAL ON)

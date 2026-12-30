@@ -1,5 +1,6 @@
-// Winsock (ordinals). The game only uses sockets for the online (Quazal) and
-// update services, which no longer exist, so the network reports itself down.
+// Winsock (ordinals). The game only uses these sockets for the online (Quazal) and
+// update services, which no longer exist, so the network reports itself down. LAN play
+// goes through xlive.dll's (xlive/xnet.cpp).
 // Byte-order helpers and address parsing are real.
 #if defined(_WIN32)
 #include <cstdio>
@@ -7,6 +8,8 @@
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #endif
+
+#include <algorithm>
 
 #include "../shim.h"
 
@@ -53,7 +56,12 @@ STDCALL_ORD(ws2_32, 19, 4) { return net_down(); }         // send
 STDCALL_ORD(ws2_32, 20, 6) { return net_down(); }         // sendto
 STDCALL_ORD(ws2_32, 21, 5) { return net_down(); }         // setsockopt
 STDCALL_ORD(ws2_32, 22, 2) { return net_down(); }         // shutdown
-STDCALL_ORD(ws2_32, 151, 2) { return 0; }                 // __WSAFDIsSet
+STDCALL_ORD(ws2_32, 151, 2) {                             // __WSAFDIsSet(s, *fd_set), for xlive's sockets too
+    const uint32_t n = std::min<uint32_t>(rd32(a[1]), 64);
+    for (uint32_t i = 0; i < n; ++i)
+        if (rd32(a[1] + 4 + 4 * i) == a[0]) return 1;
+    return 0;
+}
 STDCALL_ORD(ws2_32, 8, 1) { return __builtin_bswap32(a[0]); }                    // htonl
 STDCALL_ORD(ws2_32, 14, 1) { return __builtin_bswap32(a[0]); }                   // ntohl
 STDCALL_ORD(ws2_32, 9, 1) { return __builtin_bswap16(uint16_t(a[0])); }          // htons
