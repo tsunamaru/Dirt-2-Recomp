@@ -532,6 +532,15 @@ bool SDLCALL lifecycle_watch(void*, SDL_Event* e) {
     return true;
 }
 
+// The game has no use for the pointer, so it is hidden over its window while
+// that has the focus (title bar and other windows keep it). A watch rather than
+// translate(): a native dialog blocks the event loop but needs the pointer.
+bool SDLCALL cursor_watch(void*, SDL_Event* e) {
+    if (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED) SDL_HideCursor();
+    else if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) SDL_ShowCursor();
+    return true;
+}
+
 void translate(const SDL_Event& e) {
     platform::touch::event(e);
     switch (e.type) {
@@ -920,6 +929,7 @@ int main(int argc, char** argv) {
     }
 #endif
     SDL_AddEventWatch(lifecycle_watch, nullptr);
+    SDL_AddEventWatch(cursor_watch, nullptr);
     platform::set_app_icon(dir + "/dirt2.ico");
     // Community mappings shipped next to the executable, then optional user
     // additions in the data directory (later entries override earlier ones).

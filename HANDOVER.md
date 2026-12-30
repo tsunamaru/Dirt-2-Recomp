@@ -54,6 +54,11 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   Checked on Windows: writing 0 there on purpose gives the Mac's picture, splashes gone
   and dust kept. The user tested it on the M1 Max: splashes are back, and so are the
   dirt and small stones, which were missing too. Not run on an iPhone.
+- The mouse pointer is hidden over the game's window while that has the focus
+  (`cursor_watch`, `sdl_main.cpp`), fullscreen and windowed. The original hides it in
+  fullscreen only, through `ShowCursor`, which the port ignores; the game never uses the
+  pointer. Checked on Windows, also over the title bar and with another program in front.
+  Not run: other platforms.
 - Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
   handbrake and letting go, about once a second, while it was on (countdown, driving,
   replays). The lever counted as down while its animation time was 0.01 s or less, also on
