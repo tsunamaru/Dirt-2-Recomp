@@ -11,11 +11,13 @@
 #include <TargetConditionals.h>
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
+#import <objc/runtime.h>
 
 #define VK_USE_PLATFORM_METAL_EXT 1
 #include <vulkan/vulkan.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -24,6 +26,20 @@
 #include "recomp/host.h"
 
 extern "C" void dxvk_set_present_hook(void (*hook)(VkDevice, VkQueue, VkImage, VkExtent2D, VkImage, VkExtent2D));
+
+// The part of macOS 27's MTLHUDService used by metal_hud_frame. It is private: Apple has no
+// public way to add a row to the Metal HUD. Newer DXMT versions use it for their version line.
+@protocol Dirt2MetalHud <NSObject>
++ (id)instance;
+- (BOOL)addMetric:(NSString*)identifier
+             name:(NSString*)name
+             unit:(NSString*)unit
+        nameColor:(uint32_t)nameColor
+       valueColor:(uint32_t)valueColor
+       visualType:(uint32_t)visualType
+          options:(uint64_t)options;
+- (void)updateLabelMetric:(NSString*)identifier label:(NSString*)label;
+@end
 
 namespace platform {
 
@@ -186,6 +202,47 @@ bool hardware_tessellation() {
         if (@available(macOS 14.0, iOS 17.0, *)) return [dev supportsFamily:MTLGPUFamilyApple9];
         return false;
     }
+}
+
+namespace {
+
+NSString* const kHudRow = @"dirt2.fps";
+
+// The HUD with our row added, or nil. The class is only loaded while the HUD is on
+// (MTL_HUD_ENABLED=1). A system whose HUD lacks it or these methods gets no row.
+id<Dirt2MetalHud> open_metal_hud() {
+    const Class cls = objc_lookUpClass("MTLHUDService");
+    if (!cls || ![cls respondsToSelector:@selector(instance)]) return nil;
+    id<Dirt2MetalHud> hud = [(Class<Dirt2MetalHud>)cls instance];
+    if (![hud respondsToSelector:@selector(addMetric:name:unit:nameColor:valueColor:visualType:options:)] ||
+        ![hud respondsToSelector:@selector(updateLabelMetric:label:)])
+        return nil;
+    const uint32_t white = 0xFFFFFFFF;
+    if (![hud addMetric:kHudRow name:@"Game FPS" unit:@"" nameColor:white valueColor:white visualType:1 options:0])
+        return nil;
+    rt::log("metal HUD: showing the game's frame rate");
+    return hud;
+}
+
+}  // namespace
+
+// The HUD's own FPS is about frames that reach the screen: without VSync it reads lower than
+// the frame rate the game runs at. This one counts like the game's own counter, over a second.
+void metal_hud_frame() {
+    static id<Dirt2MetalHud> const hud = open_metal_hud();
+    if (!hud) return;
+    using clock = std::chrono::steady_clock;
+    static clock::time_point start = clock::now();
+    static uint32_t frames = 0;
+    ++frames;
+    const clock::time_point now = clock::now();
+    const double seconds = std::chrono::duration<double>(now - start).count();
+    if (seconds < 1) return;
+    @autoreleasepool {
+        [hud updateLabelMetric:kHudRow label:[NSString stringWithFormat:@"%u", uint32_t(frames / seconds)]];
+    }
+    start = now;
+    frames = 0;
 }
 
 }  // namespace platform

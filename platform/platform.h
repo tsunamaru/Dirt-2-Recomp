@@ -93,6 +93,12 @@ int choose(const std::string& title, const std::string& message, const std::stri
 // where the platform takes it from the process (macOS without a bundle, Windows).
 void set_app_icon(const std::string& path);
 
+#if defined(__APPLE__)
+// Called before each Present: while Apple's Metal HUD is on, shows the game's own frame rate
+// in it, as "Game FPS" (platform/apple/metalfx.mm).
+void metal_hud_frame();
+#endif
+
 #if defined(_WIN32)
 // The HWND of a window, which Direct3D presents to.
 void* native_window(Window w);

@@ -281,6 +281,9 @@ bool g_paused = false;  // set_game_paused: a dialog the game must wait for
 }  // namespace
 
 void gpu_checkpoint() {
+#if defined(SDL_PLATFORM_APPLE)
+    metal_hud_frame();
+#endif
     std::unique_lock lk(g_bg_mu);
     if (!g_background && !g_paused) return;
     rt::log("platform: render thread paused (%s)", g_background ? "background" : "dialog");

@@ -77,6 +77,15 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `DIRT2_CROWD_ULTRA=1` or `0` decides instead. Checked on Windows with `0`, also with the
   MetalFX row forced on; confirmed by the user on the M1 Max.
   Not done: tessellating the picture only, which would save three quarters of it.
+- Metal HUD (`MTL_HUD_ENABLED=1`): its FPS is 1 s divided by the average time between frames
+  on the screen (Apple's definition), so without VSync it reads lower than the game's own
+  counter: 140 against 180 on the user's M1 Max at 120 Hz, where `dirt2.log` has 178. Compare
+  settings by the log or the game's counter. `metal_hud_frame` (`metalfx.mm`) adds the game's
+  rate to the HUD as "Game FPS", through macOS 27's private `MTLHUDService`, which is only
+  loaded while the HUD is on; other systems get no row. Checked on that Mac without a window:
+  the row holds the right number, and nothing is loaded with the HUD off. Not yet seen in the
+  game. DXMT's own version line stays empty on macOS 27; fixed upstream (3Shain/dxmt pull
+  request 215), not taken over.
 - Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
   handbrake and letting go, about once a second, while it was on (countdown, driving,
   replays). The lever counted as down while its animation time was 0.01 s or less, also on

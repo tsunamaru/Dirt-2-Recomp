@@ -101,6 +101,7 @@ cmake --build build/macos-arm64
 
 - **Renderer:** DX11 (DXMT on Metal) is the default on macOS and iOS. Run with `DIRT2_RENDERER=dx9` to use the DX9 path (DXVK on MoltenVK).
 - **Crowd detail:** Ultra is not offered on Apple GPUs before the M3 and A17 Pro, and a saved Ultra becomes High. They have no hardware for the mesh shaders that DXMT builds its tessellation from, and it cost an M1 Max more than half its frame rate for slightly rounder people. Run with `DIRT2_CROWD_ULTRA=1` to have it anyway.
+- **Frame rate in the Metal HUD:** with `MTL_HUD_ENABLED=1` on macOS 27, the HUD also shows **Game FPS**, the rate the game runs at. The HUD's own FPS is about frames that reach the screen, so without VSync it reads lower.
 - **Saves and settings:** these go to `~/Library/Application Support/Dirt2Recomp`.
 - **A shareable build:** `tools/scripts/package_macos.sh` writes `build/package/macos/DiRT2-macOS.zip` with `DiRT2.app`, without game data. Without `--game`, the app looks for a **Dirt 2** folder next to itself, then the folder chosen last time, then asks for it.
 
