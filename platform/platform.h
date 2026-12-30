@@ -76,6 +76,11 @@ bool metalfx_supported();
 bool metalfx_enabled();
 void set_metalfx_enabled(bool on);
 
+// Whether the GPU has hardware for the game's DX11 tessellation. Metal's own differs, so
+// DXMT builds it from mesh shaders; Apple GPUs run those in hardware since the M3 and A17
+// Pro. The other platforms' DX11 needs hardware tessellation to start at all.
+bool hardware_tessellation();
+
 // macOS and Windows: a native folder picker (main thread, before the game
 // starts); false when cancelled, or on iOS.
 bool choose_folder(const std::string& title, std::string& path);

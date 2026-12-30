@@ -68,6 +68,15 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   fullscreen only, through `ShowCursor`, which the port ignores; the game never uses the
   pointer. Checked on Windows, also over the title bar and with another program in front.
   Not run: other platforms.
+- Crowd ultra is crowd high plus tessellation of the nearest people, in four passes a frame
+  (picture, motion and depth, shadows twice). Outside the motorhome that is about 119,000
+  patches: 2.52 to 2.60 ms on an RTX 3090 Ti at 3840x2160, but 138 to 52 fps on the user's
+  M1 Max, where DXMT builds it from mesh shaders. In a Battersea race at most 6,500. So
+  `install_crowd_options` takes ultra out of the menu and the ultra preset, and turns a
+  saved ultra into high, on Apple GPUs before family 9 (M3, A17 Pro);
+  `DIRT2_CROWD_ULTRA=1` or `0` decides instead. Checked on Windows with `0`, also with the
+  MetalFX row forced on. The GPU query itself (`metalfx.mm`) has not run on a Mac yet.
+  Not done: tessellating the picture only, which would save three quarters of it.
 - Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
   handbrake and letting go, about once a second, while it was on (countdown, driving,
   replays). The lever counted as down while its animation time was 0.01 s or less, also on

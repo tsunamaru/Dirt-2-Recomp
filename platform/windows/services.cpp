@@ -114,5 +114,6 @@ void metalfx_init() {}
 bool metalfx_supported() { return false; }
 bool metalfx_enabled() { return false; }
 void set_metalfx_enabled(bool) {}
+bool hardware_tessellation() { return true; }
 
 }  // namespace platform

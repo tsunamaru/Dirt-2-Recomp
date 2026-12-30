@@ -41,6 +41,7 @@ namespace shim {
 void post_message(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 void install_resolution_labels();
 void install_menu_patches(bool metalfx_row);
+void install_crowd_options(bool tessellation, const std::string& saved);
 void install_button_icons();
 int read_metalfx_setting(const std::string& path);
 }
@@ -976,6 +977,7 @@ int main(int argc, char** argv) {
 #endif
     shim::install_resolution_labels();
     shim::install_menu_patches(platform::metalfx_supported());
+    shim::install_crowd_options(platform::hardware_tessellation(), g_hw_config);
     shim::install_button_icons();
     shim::install_cheats();
     shim::install_replay_ring();

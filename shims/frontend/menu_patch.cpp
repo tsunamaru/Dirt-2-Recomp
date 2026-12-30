@@ -20,6 +20,11 @@
 // states.bin is the compiled frontend XML; tools/scripts/states_bin.py
 // documents the format and dumps it.
 //
+// Crowd ultra: the high crowd with the nearest people tessellated, which hardly shows.
+// Without hardware tessellation it costs far more than that is worth (M1 Max, outside the
+// motorhome: 138 fps on high, 52 on ultra), so there system/hardware_settings_options.xml
+// loses the option, and the ultra detail preset and saved settings get high instead.
+//
 // PlayStation button icons: a build with the player's own PS3 disc copy
 // (DIRT2_PS3_DIR) has playstation_buttons.bin next to the executable, written by
 // tools/scripts/ps3_button_icons.py. frontend/b_persistent.pssg gets those icons in
@@ -40,6 +45,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../vfs.h"
@@ -237,16 +243,18 @@ bool patch_options(const std::string& in, const std::string& out) {
     return write_file(out, x);
 }
 
-// The value of <resolution aspect="..."> (start and length), or false.
-bool find_aspect(const std::string& x, size_t& at, size_t& len) {
-    const size_t tag = x.find("<resolution ");
+// The value of an attribute in the first such element (start and length), or false.
+bool find_attribute(const std::string& x, const std::string& element, const std::string& name, size_t& at, size_t& len) {
+    const size_t tag = x.find("<" + element + " ");
     if (tag == std::string::npos) return false;
-    const size_t end = x.find('>', tag), q = x.find("aspect=\"", tag);
+    const std::string key = " " + name + "=\"";
+    const size_t end = x.find('>', tag), q = x.find(key, tag);
     if (q == std::string::npos || q > end) return false;
-    at = q + 8;
+    at = q + key.size();
     len = x.find('"', at) - at;
     return true;
 }
+bool find_aspect(const std::string& x, size_t& at, size_t& len) { return find_attribute(x, "resolution", "aspect", at, len); }
 
 // First-run defaults: MetalFX on.
 bool patch_defaults(const std::string& in, const std::string& out) {
@@ -255,6 +263,20 @@ bool patch_defaults(const std::string& in, const std::string& out) {
     if (!find_aspect(x, at, len)) return false;
     x.replace(at, len, "metalfx");
     return write_file(out, x);
+}
+
+// Takes ultra out of the crowd category; the detail presets that name it name high.
+bool remove_crowd_ultra(std::string& x) {
+    const size_t category = x.find("<category name=\"crowd\""), end = x.find("</category>", category);
+    const size_t option = x.find("<option name=\"ultra\"", category);
+    if (category == std::string::npos || end == std::string::npos || option >= end) return false;
+    const std::string_view close = "</option>";
+    const size_t last = x.find(close, option);
+    if (last >= end) return false;
+    x.erase(option, last + close.size() - option);
+    const std::string_view preset = "<ref category=\"crowd\" option=\"ultra\"";
+    for (size_t r; (r = x.find(preset)) != std::string::npos;) x.replace(r, preset.size(), "<ref category=\"crowd\" option=\"high\"");
+    return true;
 }
 
 }  // namespace
@@ -298,6 +320,29 @@ void install_menu_patches(bool metalfx_row) {
     for (const Patch& p : patches)
         vfs::set_override(p.rel, dir + "/" + std::filesystem::path(p.rel).filename().string());
     rt::log("menu: MetalFX row added to the graphics options");
+}
+
+// After install_menu_patches, whose copy of the options it goes on from. saved: the
+// game's saved settings. DIRT2_CROWD_ULTRA=1 or 0 decides instead of the GPU.
+void install_crowd_options(bool tessellation, const std::string& saved) {
+    const char* choice = std::getenv("DIRT2_CROWD_ULTRA");
+    if (choice ? std::strcmp(choice, "0") != 0 : tessellation) return;
+    constexpr const char* kOptions = "system/hardware_settings_options.xml";
+    std::string options = read_file(vfs::host_path(std::string(vfs::kInstallDir) + "\\" + kOptions));
+    const std::string dir = vfs::data_dir() + "/overlay", out = dir + "/hardware_settings_options.xml";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (!remove_crowd_ultra(options) || !write_file(out, options)) {
+        rt::log("menu: cannot take crowd ultra out of %s", kOptions);
+        return;
+    }
+    vfs::set_override(kOptions, out);
+    rt::log("menu: no hardware tessellation, crowd ultra not offered");
+    std::string settings = read_file(saved);
+    size_t at, len;
+    if (!find_attribute(settings, "crowd", "tessellation", at, len) || settings.compare(at, len, "true") != 0) return;
+    settings.replace(at, len, "false");
+    if (write_file(saved, settings)) rt::log("menu: saved crowd setting changed from ultra to high");
 }
 
 namespace {

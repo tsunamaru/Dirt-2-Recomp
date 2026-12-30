@@ -180,4 +180,12 @@ void set_metalfx_enabled(bool on) {
     rt::log("metalfx: %s", on ? "on" : "off");
 }
 
+bool hardware_tessellation() {
+    @autoreleasepool {
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        if (@available(macOS 14.0, iOS 17.0, *)) return [dev supportsFamily:MTLGPUFamilyApple9];
+        return false;
+    }
+}
+
 }  // namespace platform
