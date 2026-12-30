@@ -31,6 +31,7 @@
 #include "recomp/host.h"
 #include "recomp/startup_trace.h"
 #include "../../shims/frontend/cheats.h"
+#include "../../shims/frontend/live_prompt.h"
 #include "../../shims/misc/driver_handbrake.h"
 #include "../../shims/misc/gravel_hits.h"
 #include "../../shims/misc/crowd_depth.h"
@@ -983,6 +984,7 @@ int main(int argc, char** argv) {
     shim::install_crowd_options(platform::hardware_tessellation(), g_hw_config);
     shim::install_button_icons();
     shim::install_cheats();
+    shim::install_live_prompt();
     shim::install_replay_ring();
     shim::install_driver_handbrake();
     shim::install_gravel_hits();

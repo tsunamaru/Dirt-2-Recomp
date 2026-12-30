@@ -77,6 +77,9 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `DIRT2_CROWD_ULTRA=1` or `0` decides instead. Checked on Windows with `0`, also with the
   MetalFX row forced on; confirmed by the user on the M1 Max.
   Not done: tessellating the picture only, which would save three quarters of it.
+- The motorhome's "LIVE [Home]" prompt is gone on all platforms (user request; there is no
+  overlay to open): `shims/frontend/live_prompt.cpp`, through two vtable slots, so no new
+  lift. Checked on Windows (D3D11): motorhome, tour map and back twice, no trace of it.
 - Metal HUD (`MTL_HUD_ENABLED=1`): its FPS is 1 s divided by the average time between frames
   on the screen (Apple's definition), so without VSync it reads lower than the game's own
   counter: 140 against 180 on the user's M1 Max at 120 Hz, where `dirt2.log` has 178. Compare

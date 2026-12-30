@@ -22,6 +22,7 @@ add_library(dirt2_shims OBJECT
   d3d9/conformance.cpp
   frontend/menu_patch.cpp
   frontend/cheats.cpp
+  frontend/live_prompt.cpp
   d3d11/reflect.cpp
   d3d11/compiler.cpp
   audio/dsound.cpp
