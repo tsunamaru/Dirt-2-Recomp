@@ -52,7 +52,8 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   values, so every depth-tested particle after it was hidden (dust is laid over without a
   depth test and stayed). Fixed in `dxmt/0006-ignore-clears-of-missing-planes.patch`.
   Checked on Windows: writing 0 there on purpose gives the Mac's picture, splashes gone
-  and dust kept; the patched file compiles. Not run on a Mac or iPhone yet.
+  and dust kept. The user tested it on the M1 Max: splashes are back, and so are the
+  dirt and small stones, which were missing too. Not run on an iPhone.
 - Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
   handbrake and letting go, about once a second, while it was on (countdown, driving,
   replays). The lever counted as down while its animation time was 0.01 s or less, also on
