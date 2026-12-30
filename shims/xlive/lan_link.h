@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -103,6 +104,9 @@ public:
     // Waits until a socket of the first list is readable, or one of the second is writable or
     // has failed. False on timeout.
     bool wait(const std::vector<int>& reads, const std::vector<int>& writes, uint32_t timeout_ms);
+
+    // Writes all packets and stream data, both ways, to a text file from now on.
+    void record(const std::string& file);
 
     // Quality of service: a host's session answers probes with a block of its own data.
     void qos_listen(const Kid& kid, std::optional<bool> enable, const std::vector<uint8_t>* data,

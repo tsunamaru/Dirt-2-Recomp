@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -39,7 +40,7 @@ using Clock = std::chrono::steady_clock;
 using std::chrono::milliseconds;
 
 constexpr size_t kHeader = 34, kMaxPayload = 4096, kMaxQosData = 1024;
-constexpr size_t kMaxQueued = 512, kMaxPeers = 256;
+constexpr size_t kMaxQueued = 512, kMaxPeers = 256, kMaxTrace = 6000;
 constexpr auto kHelloEvery = milliseconds(500), kKeepAlive = milliseconds(1000);
 constexpr auto kAnnounceEvery = milliseconds(1000), kAnnounceFor = milliseconds(60000);
 constexpr auto kConnectTimeout = milliseconds(8000), kLostAfter = milliseconds(10000);
@@ -61,7 +62,7 @@ struct Card {  // a network card that is up; both in network byte order
 struct UdpSocket {  // no LAN play on the Switch yet
     bool open(uint16_t) { return false; }
     void close() {}
-    void send(Endpoint, const std::vector<uint8_t>&) {}
+    int send(Endpoint, const std::vector<uint8_t>&) { return 0; }
     int receive(void*, size_t, Endpoint&) { return -1; }
     bool wait(milliseconds) { return false; }
 };
@@ -173,11 +174,16 @@ public:
         if (s_ != kNoSocket) close_native(s_);
         s_ = kNoSocket;
     }
-    void send(Endpoint to, const std::vector<uint8_t>& packet) {
+    // Returns 0 or the system's error. A lost datagram is the game's to notice, whatever the reason.
+    int send(Endpoint to, const std::vector<uint8_t>& packet) {
         const sockaddr_in a = to_native(to);
-        // A lost datagram is the game's to notice, whatever the reason.
-        (void)::sendto(s_, reinterpret_cast<const char*>(packet.data()), SockLen(packet.size()), 0,
-                       reinterpret_cast<const sockaddr*>(&a), sizeof a);
+        const auto n = ::sendto(s_, reinterpret_cast<const char*>(packet.data()), SockLen(packet.size()), 0,
+                                reinterpret_cast<const sockaddr*>(&a), sizeof a);
+#if defined(_WIN32)
+        return n < 0 ? WSAGetLastError() : 0;
+#else
+        return n < 0 ? errno : 0;
+#endif
     }
     int receive(void* data, size_t capacity, Endpoint& from) {
         sockaddr_in a{};
@@ -454,6 +460,15 @@ struct Link::State {
         QosResult result;
         bool done = false;
     };
+    // A line of the recording: a packet or stream data, either way.
+    struct Trace {
+        std::chrono::system_clock::time_point at;
+        const char* what = "";
+        uint32_t ip = 0;
+        uint16_t from_port = 0, to_port = 0;
+        int size = 0;  // or -Error
+        std::array<uint8_t, 48> head{};
+    };
     struct Lookup {
         std::vector<Probe> probes;
         uint32_t wanted = 0;
@@ -483,8 +498,28 @@ struct Link::State {
     std::map<Kid, Listener> listeners;
     std::map<uint32_t, Lookup> lookups;
     uint32_t next_lookup = 1;
+    std::vector<Trace> trace;  // not written yet
+    FILE* record = nullptr;
+    Clock::time_point recorded{};
 
     // Everything below is called with mu held.
+    void note(const char* what, uint32_t ip, uint16_t from_port, uint16_t to_port, const void* data, int size) {
+        Trace t{std::chrono::system_clock::now(), what, ip, from_port, to_port, size, {}};
+        if (data && size > 0) std::memcpy(t.head.data(), data, std::min(size_t(size), t.head.size()));
+        if (record && trace.size() < kMaxTrace) trace.push_back(t);
+    }
+    void write_trace() {
+        if (!record || trace.empty()) return;
+        for (const auto& t : trace) {
+            const auto ms = std::chrono::duration_cast<milliseconds>(t.at.time_since_epoch()).count();
+            std::fprintf(record, "%lld.%03d %-14s %08x %5u %5u %5d ", (long long)(ms / 1000), int(ms % 1000), t.what, t.ip, t.from_port, t.to_port, t.size);
+            for (int i = 0; i < std::min(t.size, int(t.head.size())); ++i) std::fprintf(record, "%02x", t.head[size_t(i)]);
+            std::fputc('\n', record);
+        }
+        trace.clear();
+        std::fflush(record);
+    }
+
     void read_interfaces(Clock::time_point now) {
         if (interfaces_read != Clock::time_point{} && now - interfaces_read < milliseconds(3000)) return;
         interfaces_read = now;
@@ -502,7 +537,9 @@ struct Link::State {
 
     void send_to(Endpoint to, Type type, const Kid& kid, const uint8_t* payload, size_t size, uint16_t from_port = 0,
                  uint16_t to_port = 0) {
-        udp.send(reach(to), build(type, from_port, to_port, me, kid, payload, size));
+        const Endpoint at = reach(to);
+        if (const int e = udp.send(at, build(type, from_port, to_port, me, kid, payload, size)))
+            note("> failed", at.ip, from_port, at.port, nullptr, -e);
     }
 
     void broadcast(Type type, const Kid& kid, const uint8_t* payload, size_t size, uint16_t from_port = 0,
@@ -564,11 +601,13 @@ struct Link::State {
 
     void deliver(Proto proto, uint16_t port, uint32_t from, uint16_t from_port, const uint8_t* data, size_t size) {
         for (auto& [id, s] : socks) {
-            if (s.proto != proto || s.port != port || s.queue.size() >= kMaxQueued) continue;
+            if (s.proto != proto || s.port != port) continue;
+            if (s.queue.size() >= kMaxQueued) break;
             s.queue.push_back({from, from_port, {data, data + size}});
             arrived.notify_all();
             return;
         }
+        note("not delivered", from, from_port, port, data, int(size));
     }
 
     void on_packet(const Packet& p, Endpoint from) {
@@ -582,10 +621,14 @@ struct Link::State {
             known_host->second.addr = p.sender;
         }
         Host& h = known_host->second;
+        if (h.seen && now - h.heard > milliseconds(3000))
+            note("peer silent ms", from.ip, 0, 0, nullptr, int(std::chrono::duration_cast<milliseconds>(now - h.heard).count()));
+        const Endpoint before = h.seen ? h.at : Endpoint{};
         // Two network cards can lead to the same computer: stay with one while it works.
         if (!h.seen || (from.ip == h.at.ip && from.port == h.at.port) || now - h.heard > milliseconds(2000)) h.at = from;
         h.seen = true;
         h.heard = now;
+        if (h.at.ip != before.ip || h.at.port != before.port) note("peer moves to", h.at.ip, before.port, h.at.port, nullptr, 0);
         if (p.broadcast) {
             if (std::find(h.broadcasts.begin(), h.broadcasts.end(), p.broadcast) != h.broadcasts.end()) return;
             h.broadcasts.push_back(p.broadcast);
@@ -595,6 +638,7 @@ struct Link::State {
         switch (p.type) {
             case Type::Udp:
             case Type::Vdp: {
+                note(p.kid != Kid{} && !keys.contains(p.kid) ? "< without key" : p.type == Type::Vdp ? "< vdp" : "< udp", from.ip, p.from_port, p.to_port, p.payload, int(p.size));
                 if (p.kid != Kid{} && !keys.contains(p.kid)) return;
                 const uint32_t token = token_for(p.sender, p.kid, false);
                 if (token) deliver(p.type == Type::Vdp ? Proto::Vdp : Proto::Udp, p.to_port, token, p.from_port, p.payload, p.size);
@@ -765,6 +809,10 @@ struct Link::State {
                 if (size_t(n) < buffer.size() && parse(buffer.data(), size_t(n), p)) on_packet(p, from);
             }
             sleep = tick();
+            if (Clock::now() - recorded > milliseconds(500)) {
+                recorded = Clock::now();
+                write_trace();
+            }
         }
     }
 };
@@ -777,6 +825,8 @@ Link::~Link() {
         s_->stop = true;
     }
     if (s_->thread.joinable()) s_->thread.join();
+    s_->write_trace();
+    if (s_->record) std::fclose(s_->record);
     s_->udp.close();
 }
 
@@ -925,8 +975,11 @@ int Link::send(int s, const void* data, size_t size, uint32_t to, uint16_t to_po
     } else if (const auto* k = s_->find(to)) {
         auto& h = s_->hosts[k->id];
         if (!h.seen) s_->look_for(h, Clock::now());
+        s_->note(type == Type::Vdp ? "> vdp" : "> udp", s_->reach(h).ip, from_port, to_port, bytes, int(size));
         s_->send_to_host(h, type, k->kid, bytes, size, from_port, to_port);
-    }  // else: a peer the game has let go of
+    } else {
+        s_->note("> to nobody", to, from_port, to_port, bytes, int(size));
+    }
     return int(size);
 }
 
@@ -1015,7 +1068,9 @@ int Link::write(int s, const void* data, size_t size) {
     const auto it = s_->socks.find(s);
     if (it == s_->socks.end()) return -kNotSocket;
     s_->progress(it->second);
-    return it->second.state == State::StreamState::Connected ? it->second.tcp.write(data, size) : -kNotConnected;
+    const int n = it->second.state == State::StreamState::Connected ? it->second.tcp.write(data, size) : -kNotConnected;
+    if (n != -kWouldBlock) s_->note("> stream", 0, uint16_t(s), uint16_t(size), data, n);
+    return n;
 }
 
 int Link::read(int s, void* data, size_t capacity, bool peek) {
@@ -1023,7 +1078,9 @@ int Link::read(int s, void* data, size_t capacity, bool peek) {
     const auto it = s_->socks.find(s);
     if (it == s_->socks.end()) return -kNotSocket;
     s_->progress(it->second);
-    return it->second.state == State::StreamState::Connected ? it->second.tcp.read(data, capacity, peek) : -kNotConnected;
+    const int n = it->second.state == State::StreamState::Connected ? it->second.tcp.read(data, capacity, peek) : -kNotConnected;
+    if (n != -kWouldBlock) s_->note("< stream", 0, uint16_t(s), 0, data, n);
+    return n;
 }
 
 Link::Ready Link::ready(int s) {
@@ -1056,6 +1113,11 @@ bool Link::wait(const std::vector<int>& reads, const std::vector<int>& writes, u
         s_->arrived.wait_for(lk, nap);
     }
     return true;
+}
+
+void Link::record(const std::string& file) {
+    std::lock_guard lk(s_->mu);
+    if (!s_->record) s_->record = std::fopen(file.c_str(), "w");
 }
 
 void Link::qos_listen(const Kid& kid, std::optional<bool> enable, const std::vector<uint8_t>* data,

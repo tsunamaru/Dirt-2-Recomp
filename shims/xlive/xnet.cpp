@@ -2,13 +2,16 @@
 // service) and the X* socket functions, over lan::Link. Online services stay down.
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <mutex>
 #include <random>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "live.h"
+#include "../vfs.h"
 
 using namespace shim;
 using namespace shim::live;
@@ -64,11 +67,29 @@ void write_fd_set(uint32_t p, const std::vector<int>& s) {
     for (uint32_t i = 0; i < s.size(); ++i) wr32(p + 4 + 4 * i, uint32_t(s[i]));
 }
 
+// The guest's return addresses above a call, to tell why the game made it.
+std::string callers(const X86* c) {
+    std::string out;
+    char b[12];
+    for (uint32_t i = 0, n = 0; i < 400 && n < 24; ++i) {
+        const uint32_t v = rd32(c->esp + 4 * i);
+        if (v < 0x00401010 || v >= 0x012E0000 || (rd8(v - 5) != 0xE8 && rd8(v - 2) != 0xFF && rd8(v - 3) != 0xFF)) continue;
+        std::snprintf(b, sizeof b, " %08X", v);
+        out += b;
+        ++n;
+    }
+    return out;
+}
+
 }  // namespace
 
 // ---- shared with the sessions ----
 lan::Link& live::link() {
-    static auto* l = new lan::Link;  // its thread runs until the process ends
+    static auto* l = [] {
+        auto* link = new lan::Link;  // its thread runs until the process ends
+        link->record(vfs::data_dir() + "/lan_trace.log");
+        return link;
+    }();
     return *l;
 }
 
@@ -117,6 +138,7 @@ STDCALL_ORD(xlive, 55, 2) {               // XNetRegisterKey(xnkid, xnkey)
     return 0;
 }
 STDCALL_ORD(xlive, 56, 1) {               // XNetUnregisterKey(xnkid)
+    rt::log("network: session key let go:%s", callers(c).c_str());
     link().unregister_key(read_kid(a[0]));
     return 0;
 }
@@ -134,6 +156,7 @@ STDCALL_ORD(xlive, 60, 3) {               // XNetInAddrToXnAddr(in_addr, *xnaddr
     return 0;
 }
 STDCALL_ORD(xlive, 63, 1) {               // XNetUnregisterInAddr(in_addr)
+    rt::log("network: peer %08X let go, status %u:%s", a[0], uint32_t(link().status(a[0])), callers(c).c_str());
     link().forget(a[0]);
     return 0;
 }
@@ -264,6 +287,7 @@ STDCALL_ORD(xlive, 4, 1) {                            // XSocketClose(s)
         std::lock_guard lk(g_mu);
         g_nonblocking.erase(s);
     }
+    rt::log("network: socket %X closed:%s", a[0], callers(c).c_str());
     return link().close(s) ? 0 : fail(lan::kNotSocket);
 }
 STDCALL_ORD(xlive, 6, 3) {                            // XSocketIOCTLSocket(s, command, *arg)
@@ -303,6 +327,7 @@ STDCALL_ORD(xlive, 12, 3) {                           // XSocketConnect(s, name,
     if (!a[1]) return fail(WSAEFAULT);
     const int s = int(a[0]);
     int r = link().connect(s, rd32(a[1] + 4), sockaddr_port(a[1]));
+    rt::log("network: stream %X to %08X, port %u: %d", a[0], rd32(a[1] + 4), sockaddr_port(a[1]), r);
     if (r == -lan::kWouldBlock && !nonblocking(s)) {
         link().wait({}, {s}, 0xFFFFFFFF);
         r = link().ready(s).failed ? -lan::kRefused : 0;
@@ -317,6 +342,7 @@ STDCALL_ORD(xlive, 14, 3) {                           // XSocketAccept(s, *name,
     int r;
     while ((r = link().accept(s, from, port)) == -lan::kWouldBlock && !nonblocking(s)) link().wait({s}, {}, 0xFFFFFFFF);
     if (r < 0) return winsock(r);
+    rt::log("network: stream %X from %08X", uint32_t(r), from);
     write_sockaddr(a[1], a[2], from, port);
     if (nonblocking(s)) {  // the new socket is like the one that listens
         std::lock_guard lk(g_mu);
