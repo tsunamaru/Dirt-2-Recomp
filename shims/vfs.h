@@ -28,6 +28,8 @@ std::string host_path(const std::string& win);
 // Serves host_file in place of a game-folder file ("system/states.bin"), so
 // patched copies never touch the game folder. With wanted, each lookup asks it first.
 void set_override(const std::string& install_relative, const std::string& host_file, std::function<bool()> wanted = nullptr);
+// Like host_path, but the game folder's own file even if another one is served in its place.
+std::string game_file(const std::string& win);
 // Notifies the case cache that a directory's contents changed.
 void invalidate(const std::string& host_dir);
 
