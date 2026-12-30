@@ -1,0 +1,16 @@
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index 5df605e..14a56ad 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -4727,7 +4727,10 @@ public:
+ 
+   void
+   ClearDepthStencilView(D3D11DepthStencilView *pDepthStencilView, UINT ClearFlags, FLOAT Depth, UINT8 Stencil) {
+-    if (ClearFlags == 0)
++    /* Planes the texture does not have are ignored (a stencil-only clear of a
++     * D32_FLOAT texture does nothing). Without any plane left the clear would be
++     * encoded as a color clear, which overwrites the depth values. */
++    if (!(ClearFlags & DepthStencilPlanarFlags(pDepthStencilView->texture()->pixelFormat())))
+       return;
+     InvalidateCurrentPass();
+     auto &props = pDepthStencilView->description();
