@@ -75,7 +75,7 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `install_crowd_options` takes ultra out of the menu and the ultra preset, and turns a
   saved ultra into high, on Apple GPUs before family 9 (M3, A17 Pro);
   `DIRT2_CROWD_ULTRA=1` or `0` decides instead. Checked on Windows with `0`, also with the
-  MetalFX row forced on. The GPU query itself (`metalfx.mm`) has not run on a Mac yet.
+  MetalFX row forced on; confirmed by the user on the M1 Max.
   Not done: tessellating the picture only, which would save three quarters of it.
 - Original game's bug, fixed for all platforms: above 100 fps the driver kept pulling the
   handbrake and letting go, about once a second, while it was on (countdown, driving,
