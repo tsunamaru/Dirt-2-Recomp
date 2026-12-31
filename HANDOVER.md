@@ -95,6 +95,20 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   the first frame of the pull; `shims/misc/driver_handbrake.cpp` moves it past that.
   Checked on Windows at 137 fps: 26 false releases without it, none with it;
   confirmed by the user.
+- Windows port: freeing guest memory made it unreadable for a moment (`zero_range` in
+  `runtime/src/memory.cpp` decommitted the pages and committed them again), and some game
+  code reads memory that another thread has just freed. It is zeroed in place now: 49 ms
+  instead of 28 ms for a whole session up to the race. `windows_memory` reads while it frees.
+- Original game's bug, fixed for the DX11 renderer: a texture is created on the GPU when it
+  is first needed (`00F66AE0`). Loader threads do that and then free the pixels, the main
+  thread does it when it draws, and the game has no lock between them. If both find the
+  texture missing, one copies pixels the other has freed. `shims/misc/texture_create.cpp`
+  lets one thread at a time, and the second takes the result of the first.
+  This is the most likely cause of a crash in the graphics driver (`nvwgf2umx.dll`, reading
+  a guest address) seen twice while a race in Baja loaded; the second one was such a draw call.
+  It did not come back by itself in tests. With the clash forced (a loader waits until the
+  main thread wants the same texture) the main thread found freed pixels 4 times in one car
+  selection without the lock, never with it. The user then played five sessions without it.
 - User report: all sound was flat next to the original, music too. Cause: on a device that
   Windows calls headphones, OpenAL Soft filters the whole output (HRTF). The original has
   no such filter; `alcCreateContext` now asks for none (`ALC_HRTF_SOFT` false). Measured on
