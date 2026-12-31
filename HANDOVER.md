@@ -124,6 +124,15 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   It did not come back by itself in tests. With the clash forced (a loader waits until the
   main thread wants the same texture) the main thread found freed pixels 4 times in one car
   selection without the lock, never with it. The user then played five sessions without it.
+- User report, a bug of the original too: all sound was gone once the output changed
+  (Bluetooth headphones off or on again), on Windows and macOS. OpenAL Soft stays on the
+  output it opened. `shims/audio/openal.cpp` now moves it: a thread looks every 250 ms
+  whether the system named another default output or the current one was lost, and reopens
+  the device. Playing sounds are kept (`AL_SOFTX_hold_on_disconnect`), also while there is
+  no output at all. Android and Switch play through SDL, which moves by itself. Checked on
+  Windows with silent virtual outputs, cut off by an exclusive stream: in the menu, for
+  five seconds without any output, in a LAN race; and 164 changes in one run. The user
+  confirms it on Windows with real headphones; not on a Mac yet.
 - User report: all sound was flat next to the original, music too. Cause: on a device that
   Windows calls headphones, OpenAL Soft filters the whole output (HRTF). The original has
   no such filter; `alcCreateContext` now asks for none (`ALC_HRTF_SOFT` false). Measured on

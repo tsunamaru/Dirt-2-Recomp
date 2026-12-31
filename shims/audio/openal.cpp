@@ -6,16 +6,21 @@
 // is its full one (four reverbs, filters, ambisonic ambience and its own volumes),
 // "Generic Software" a reduced one. A mode counts only when the opened device
 // answers to that name, so ours answers to the one it was opened by.
+//
+// When the system changes its output, the sound moves along; the original's is gone then.
 #define AL_ALEXT_PROTOTYPES
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <AL/alext.h>
 #include <AL/efx.h>
 
+#include <atomic>
+#include <chrono>
 #include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -94,11 +99,72 @@ bool extension_hidden(const char* name) {
     return !name || strncasecmp(name, "EAX", 3) == 0 || strncasecmp(name, "ALC_EXT_BRS", 11) == 0;
 }
 
+// OpenAL Soft stays on the output it opened: switch headphones off or choose another
+// output, and the game was silent until its next start. A thread moves the device to
+// the new one instead. Only for systems that report the change (Windows, macOS): on the
+// others OpenAL Soft plays through SDL, which moves by itself.
+struct Output {
+    std::mutex mu;
+    ALCdevice* device = nullptr;     // the one the game has open
+    std::vector<ALCint> attributes;  // of its context, 0 at the end
+};
+Output& output() {
+    static Output* const o = new Output;  // never freed: its thread runs until the process ends
+    return *o;
+}
+std::atomic<bool> g_output_changed{false};
+
+// Called by the system's audio threads, which must not call OpenAL here.
+void ALC_APIENTRY output_changed(ALCenum, ALCenum device_type, ALCdevice*, ALCsizei, const ALCchar*, void*) noexcept {
+    if (device_type == ALC_PLAYBACK_DEVICE_SOFT) g_output_changed = true;
+}
+
+void follow_output() {
+    using namespace std::chrono_literals;
+    Output& o = output();
+    bool moving = false;  // until the device plays on an output again
+    for (;;) {
+        std::this_thread::sleep_for(moving ? 500ms : 250ms);
+        std::lock_guard lk(o.mu);
+        if (!o.device) continue;
+        const bool changed = g_output_changed.exchange(false);
+        ALCint connected = ALC_FALSE;
+        alcGetIntegerv(o.device, ALC_CONNECTED, 1, &connected);
+        if (connected && !changed) {
+            if (moving) rt::log("openal: playing on the new output");
+            moving = false;
+            continue;
+        }
+        if (!moving) rt::log("openal: the output changed");
+        moving = true;
+        // May report success and still not play, so the next round looks again.
+        alcReopenDeviceSOFT(o.device, nullptr, o.attributes.empty() ? nullptr : o.attributes.data());
+        alcGetError(o.device);  // an error here is not the game's
+    }
+}
+
+void start_following_output() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        constexpr ALCenum event = ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+        if (alcEventIsSupportedSOFT(event, ALC_PLAYBACK_DEVICE_SOFT) != ALC_EVENT_SUPPORTED_SOFT) return;
+        alcEventCallbackSOFT(output_changed, nullptr);
+        alcEventControlSOFT(1, &event, ALC_TRUE);
+        std::thread(follow_output).detach();
+    });
+}
+
 }  // namespace
 
 // ---- ALC ----
 CDECL(openal32, alcOpenDevice) {
     ALCdevice* d = alcOpenDevice(nullptr);  // the default device, whatever name the game asks for
+    if (d) {
+        std::lock_guard lk(output().mu);
+        output().device = d;
+        output().attributes.clear();
+    }
+    start_following_output();
     const char* name = a.str(0);
     rt::log("alcOpenDevice(%s) -> %p", name ? name : "default", static_cast<void*>(d));
     const uint32_t h = to_guest(d);
@@ -112,6 +178,8 @@ CDECL(openal32, alcOpenDevice) {
 CDECL(openal32, alcCloseDevice) {
     ALCdevice* d = from_guest<ALCdevice>(a[0]);
     forget(a[0]);
+    std::lock_guard lk(output().mu);
+    if (output().device == d) output().device = nullptr;
     return d ? alcCloseDevice(d) : ALC_FALSE;
 }
 CDECL(openal32, alcCreateContext) {
@@ -123,7 +191,12 @@ CDECL(openal32, alcCreateContext) {
     for (const ALCint* pair = p<const ALCint>(a[1]); pair && *pair; pair += 2)
         attributes.insert(attributes.end(), pair, pair + 2);
     attributes.insert(attributes.end(), {ALC_HRTF_SOFT, ALC_FALSE, 0});
+    std::lock_guard lk(output().mu);
     ALCcontext* context = d ? alcCreateContext(d, attributes.data()) : nullptr;
+    // Without an output, sounds wait for the next one; by default they would all stop.
+    constexpr ALenum stop_sources_on_disconnect = 0x19AB;  // AL_SOFTX_hold_on_disconnect, not in the public headers
+    if (context) alDisableDirect(context, stop_sources_on_disconnect);
+    if (output().device == d) output().attributes = std::move(attributes);
 #if defined(DIRT2_SWITCH_DXVK)
     rt::log("alcCreateContext(%p) -> %p", static_cast<void*>(d), static_cast<void*>(context));
 #endif
