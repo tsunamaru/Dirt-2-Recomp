@@ -139,7 +139,7 @@ std::string full_path(const std::string& in) {
     return out;
 }
 
-std::string host_path(const std::string& win) {
+static std::string resolve(const std::string& win, bool served) {
     const std::string full = full_path(win);
     std::vector<std::string> parts = split(full.substr(2));
     std::string root;
@@ -161,7 +161,7 @@ std::string host_path(const std::string& win) {
         }
     }
     std::unique_lock lk(g_mu);
-    if (root == rt::game_dir() && !g_overrides.empty()) {
+    if (served && root == rt::game_dir() && !g_overrides.empty()) {
         std::string rel;
         for (size_t i = skip; i < parts.size(); ++i) rel += (rel.empty() ? "" : "/") + lower(parts[i]);
         if (auto it = g_overrides.find(rel); it != g_overrides.end()) {
@@ -187,6 +187,9 @@ std::string host_path(const std::string& win) {
     }
     return cur;
 }
+
+std::string host_path(const std::string& win) { return resolve(win, true); }
+std::string game_file(const std::string& win) { return resolve(win, false); }
 
 void set_override(const std::string& install_relative, const std::string& host_file, std::function<bool()> wanted) {
     std::lock_guard lk(g_mu);

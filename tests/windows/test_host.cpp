@@ -289,6 +289,12 @@ void test_files() {
     CHECK(found_names(dir + "\\d?.bin").empty() && found_names(dir + "\\*.bi").empty());
     CHECK(vfs::host_path("system").ends_with("game/System"));
 
+    // A file served in place of the game's own: both can be found.
+    vfs::set_override("system/states.bin", "patched.bin");
+    CHECK(vfs::host_path("C:\\Dirt2\\System\\states.bin") == "patched.bin");
+    CHECK(vfs::game_file("C:\\Dirt2\\system\\States.bin").ends_with("game/System/States.bin"));
+    CHECK(vfs::game_file("system") == vfs::host_path("system"));
+
     // Handle information: attributes, index and times, for files and folders.
     const uint32_t info = rt::heap_alloc(64, true), info2 = rt::heap_alloc(64, true);
     CHECK(kernel32("GetFileInformationByHandle", {f, info}) && kernel32("GetFileInformationByHandle", {g, info2}));

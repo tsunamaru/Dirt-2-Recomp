@@ -167,6 +167,11 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   - Players are told apart by their XUID: every computer makes one up and keeps it in
     `player_id.txt` in the data folder. Saves made with another XUID load.
     The names in the lobby are the career's driver names.
+  - The game checks its data files before a network race (CRC-32 of about 60, listed in
+    `network/csdata.xml`): a copy with a changed one leaves after loading. That dropped the
+    user's Mac: `system/states.bin` is the menu file the port patches there (MetalFX row).
+    `shims/misc/file_checks.cpp` has the originals checked in place of patched files, and
+    logs any other mismatch. Reproduced on one PC with the Mac's row in one copy, then fixed.
   - Cars: the state of each is sent and corrected, not only its controls. Measured between
     two copies on one PC: 0.3 to 0.4 m apart on average, 2 m for a moment in a crash.
   Checked with two copies on one Windows PC (D3D11): quick match, a whole Croatia rally

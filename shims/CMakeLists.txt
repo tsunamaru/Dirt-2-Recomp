@@ -14,6 +14,7 @@ add_library(dirt2_shims OBJECT
   misc/replay_ring.cpp
   misc/driver_handbrake.cpp
   misc/gravel_hits.cpp
+  misc/file_checks.cpp
   misc/crowd_depth.cpp
   misc/crt_memory.cpp
   xlive/xlive.cpp
