@@ -95,6 +95,10 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   the first frame of the pull; `shims/misc/driver_handbrake.cpp` moves it past that.
   Checked on Windows at 137 fps: 26 false releases without it, none with it;
   confirmed by the user.
+- Windows port: freeing guest memory made it unreadable for a moment (`zero_range` in
+  `runtime/src/memory.cpp` decommitted the pages and committed them again), and some game
+  code reads memory that another thread has just freed. It is zeroed in place now: 49 ms
+  instead of 28 ms for a whole session up to the race. `windows_memory` reads while it frees.
 - User report: all sound was flat next to the original, music too. Cause: on a device that
   Windows calls headphones, OpenAL Soft filters the whole output (HRTF). The original has
   no such filter; `alcCreateContext` now asks for none (`ALC_HRTF_SOFT` false). Measured on
