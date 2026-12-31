@@ -156,6 +156,7 @@ In the motorhome choose **Multiplayer**, then **Local network**: one player crea
 - **Security:** traffic is not encrypted or checked, unlike the original's. Play on networks you trust.
 - **Game files:** the game compares about 60 of its data files with the originals before a network race. A copy with a modified one loses the connection right after loading; `dirt2.log` names the file. What the port patches itself does not count.
 - **Voice chat** is not available.
+- **Racing alone against another computer (for testing):** with `DIRT2_AUTOPILOT=1` the game's AI drives that copy's car from the start signal on. The menus still need a player.
 - **iOS, Android and Switch:** not supported yet. Finding games on iOS needs a permission from Apple (multicast networking).
 
 ### Prebuilt binaries (GitHub Actions)

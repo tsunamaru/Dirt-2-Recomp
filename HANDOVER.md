@@ -174,6 +174,10 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
     logs any other mismatch. Reproduced on one PC with the Mac's row in one copy, then fixed.
   - Cars: the state of each is sent and corrected, not only its controls. Measured between
     two copies on one PC: 0.3 to 0.4 m apart on average, 2 m for a moment in a crash.
+  - `DIRT2_AUTOPILOT=1` (`shims/misc/autopilot.cpp`): the AI drives, for tests by one person.
+    The race statistics count a human driver's metres only, and the game removes a player
+    with less than 50 m in two races in a row: that was the PC's "lost your connection".
+    The autopilot keeps that count at 0.
   Checked with two copies on one Windows PC (D3D11): quick match, a whole Croatia rally
   with the AI in both cars, the same results on both, back to the lobby and into the next
   race; leaving and joining again; the host's process killed in the lobby (the other copy

@@ -33,6 +33,7 @@
 #include "../../shims/frontend/cheats.h"
 #include "../../shims/frontend/live_prompt.h"
 #include "../../shims/misc/driver_handbrake.h"
+#include "../../shims/misc/autopilot.h"
 #include "../../shims/misc/file_checks.h"
 #include "../../shims/misc/gravel_hits.h"
 #include "../../shims/misc/crowd_depth.h"
@@ -990,6 +991,7 @@ int main(int argc, char** argv) {
     shim::install_replay_ring();
     shim::install_driver_handbrake();
     shim::install_gravel_hits();
+    shim::install_autopilot();  // after the gravel: both wrap the cars' sound update
     shim::install_crowd_depth();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)
