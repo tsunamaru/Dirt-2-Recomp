@@ -139,6 +139,10 @@ The game shows them when the first controller is a PlayStation one as it starts.
 - **Platforms:** Windows, macOS, iOS and Android; so far only checked on Windows. The Switch builds ignore the option.
 - **Don't share such a build:** the icons are game data. To build without them again, configure with `-DDIRT2_PS3_DIR=` and rebuild.
 
+### Playing on the keyboard (macOS)
+
+A macOS build shows keyboard icons while no controller is connected. If you connect one after your profile has loaded, choose its preset under **Options → Controls → Choose preset**: the game links controllers only when it loads the profile. Reconnecting one works without that.
+
 ### Unlock code (for testing)
 
 Press **up, up, down, down, left, right, left, right, B, A** on the D-pad and buttons of the first controller (circle, then cross on a PlayStation one), or the arrow keys, Esc and Enter without a controller. The sound of buying a car confirms it. All events and locations open, and you own every car with its top upgrade, plus nearly all liveries.

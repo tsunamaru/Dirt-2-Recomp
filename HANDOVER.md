@@ -32,6 +32,11 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   pictures from the user's PS3 disc copy and ships `playstation_buttons.bin` next to
   the executable; `install_button_icons` puts them into an overlay copy of
   `frontend/b_persistent.pssg`. Checked on Windows only.
+- Without a controller, macOS no longer turns the keyboard into an Xbox pad (scripted runs
+  still do), so the game shows its keyboard icons. Builds with the touch controls (Windows
+  too) keep it. The game links pads to the player only while it loads the profile
+  (`00B41850`) or a control preset; one connected later does nothing until then. Checked with a
+  Windows build made to behave like the macOS one; not on a Mac yet.
 - The controls menu names a connected PlayStation controller ("DualSense Controller")
   instead of "Xbox 360 Controller", through the localisation hook; no PS3 disc needed.
 - Unlock code for testing (README): `shims/frontend/cheats.cpp` applies the game's own

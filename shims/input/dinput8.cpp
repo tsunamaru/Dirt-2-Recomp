@@ -11,6 +11,10 @@
 
 using namespace shim;
 
+namespace shim {
+void feed_typed_code();  // xinput.cpp
+}
+
 namespace {
 
 constexpr uint32_t DI_OK = 0, DI_NOEFFECT = 1, DIERR_UNSUPPORTED = 0x80004001, DIERR_INVALIDPARAM = 0x80070057,
@@ -140,6 +144,7 @@ uint32_t dev_get_state(X86*, const Args& a) {  // (cbData, lpvData)
     if (d.kind == DevKind::Keyboard) {
         int n = 0;
         const bool* keys = SDL_GetKeyboardState(&n);
+        feed_typed_code();
         const uint16_t reserved = cheat_reserved_buttons();
         for (int s = 0; keys && s < n; ++s)
             if (keys[s] && !(pad_button_of(SDL_Scancode(s)) & reserved))

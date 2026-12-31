@@ -1,6 +1,7 @@
 // XInput 1.3 on SDL3 gamepads (GameController on Apple platforms).
-// Player 1 falls back to a keyboard-driven virtual pad when no gamepad is
-// connected, which is what development on a Mac without a controller needs.
+// Player 1 falls back to a virtual pad when no gamepad is connected, driven by the
+// keyboard and, where the build has them, the touch controls. A build without them (macOS)
+// has it only in scripted runs.
 #include "../debug_env.h"
 #include <SDL3/SDL.h>
 #include "../../platform/sdl/virtual_controller.h"
@@ -189,9 +190,24 @@ std::vector<ScriptStep> parse_script(const char* text) {
     return steps;
 }
 
+const char* script_text() {
+    static const char* text = shim::debug_env("DIRT2_INPUT_SCRIPT");
+    return text;
+}
+
+// Whether player 1 has a pad even without a gamepad. The game reads the keyboard itself as
+// well (dinput8.cpp), but shows key icons only while it sees no pad.
+bool virtual_pad() {
+#if defined(DIRT2_TOUCH_CONTROLLER) || defined(__SWITCH__)
+    return true;
+#else
+    return script_text() != nullptr;
+#endif
+}
+
 // Adds the scripted inputs active now to player 1's state.
 void apply_script(PadState& s) {
-    static const char* text = shim::debug_env("DIRT2_INPUT_SCRIPT");
+    const char* text = script_text();
     if (!text) return;
     static const std::vector<ScriptStep> steps = parse_script(text);
     static const Uint64 t0 = SDL_GetTicksNS();
@@ -217,7 +233,7 @@ STDCALL_ORD(xinput1_3, 2, 2) {  // XInputGetState(index, XINPUT_STATE*)
     refresh_pads();
     PadState s;
     if (g_pads[idx]) s = read_pad(g_pads[idx]);
-    else if (idx == 0) {
+    else if (idx == 0 && virtual_pad()) {
         s = read_keyboard();
 #ifdef DIRT2_TOUCH_CONTROLLER
         const auto t = platform::touch::state();
@@ -273,6 +289,13 @@ STDCALL_ORD(xinput1_3, 2, 2) {  // XInputGetState(index, XINPUT_STATE*)
 }
 
 namespace shim {
+// The unlock code typed while there is no pad, at each poll of the keyboard: the game asks
+// for a missing pad only every few seconds.
+void feed_typed_code() {
+    std::lock_guard lk(g_mu);
+    if (!g_pads[0] && !virtual_pad()) cheat_filter(read_keyboard().buttons);
+}
+
 void gpu_dump_finished(bool success) {
 #if defined(__SWITCH__) && !defined(DIRT2_SWITCH_RELEASE)
     std::lock_guard lk(g_mu);
@@ -287,7 +310,7 @@ STDCALL_ORD(xinput1_3, 3, 2) {  // XInputSetState(index, XINPUT_VIBRATION*)
     const uint32_t idx = a[0];
     if (idx > 3) return ERROR_DEVICE_NOT_CONNECTED;
     std::lock_guard lk(g_mu);
-    if (!g_pads[idx]) return idx == 0 ? 0 : ERROR_DEVICE_NOT_CONNECTED;
+    if (!g_pads[idx]) return idx == 0 && virtual_pad() ? 0 : ERROR_DEVICE_NOT_CONNECTED;
 #if defined(__SWITCH__) && !defined(DIRT2_SWITCH_RELEASE)
     if (idx == g_dump_pad && SDL_GetTicks() < g_dump_feedback_until) return 0;
 #endif
@@ -300,7 +323,7 @@ STDCALL_ORD(xinput1_3, 4, 3) {  // XInputGetCapabilities(index, flags, XINPUT_CA
     if (idx > 3 || !a[2]) return ERROR_DEVICE_NOT_CONNECTED;
     std::lock_guard lk(g_mu);
     refresh_pads();
-    if (!g_pads[idx] && idx != 0) {
+    if (!g_pads[idx] && !(idx == 0 && virtual_pad())) {
         trace_call(4, idx, ERROR_DEVICE_NOT_CONNECTED);
         return ERROR_DEVICE_NOT_CONNECTED;
     }
