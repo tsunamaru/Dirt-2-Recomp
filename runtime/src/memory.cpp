@@ -199,9 +199,10 @@ void os_commit(uint32_t addr, uint32_t size) {
               uint32_t(lo), GetLastError());
 }
 
-// Swaps the committed pages for fresh zeroed ones. Like VirtualFree in the
-// guest, this covers every page the range touches. The pages stay accessible,
-// as on the other hosts: some game code reads memory it has just freed.
+// Zeroes the committed pages. Like VirtualFree in the guest, this covers every page
+// the range touches. The pages stay accessible, as on the other hosts: some game code
+// reads memory that was just freed, by another thread too. Decommitting them and
+// committing them again leaves a moment in which that crashes.
 void zero_range(uint32_t addr, uint32_t size) {
     const uint64_t end = (uint64_t(addr) + size + kPage - 1) & ~uint64_t(kPage - 1);
     for (uint64_t a = addr & ~(kPage - 1); a < end;) {
@@ -209,10 +210,7 @@ void zero_range(uint32_t addr, uint32_t size) {
         if (!VirtualQuery(recomp_mem + a, &info, sizeof info)) fatal("VirtualQuery failed (error %lu)", GetLastError());
         const uint64_t region_end = uint64_t(static_cast<uint8_t*>(info.BaseAddress) - recomp_mem) + info.RegionSize;
         const uint64_t next = std::min(region_end, end);
-        if (info.State == MEM_COMMIT) {
-            VirtualFree(recomp_mem + a, size_t(next - a), MEM_DECOMMIT);
-            os_commit(uint32_t(a), uint32_t(next - a));
-        }
+        if (info.State == MEM_COMMIT) std::memset(recomp_mem + a, 0, size_t(next - a));
         a = next;
     }
 }

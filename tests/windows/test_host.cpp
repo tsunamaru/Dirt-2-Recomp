@@ -10,6 +10,7 @@
 #include <functional>
 #include <future>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../../platform/platform.h"
@@ -95,6 +96,22 @@ void test_memory() {
     wr32(h, 1);
     rt::heap_free(h);
     CHECK(rd32(h) == 0);  // still readable
+
+    // and at no moment unreadable: another thread may be reading it
+    std::atomic<bool> stop{false};
+    const uint32_t b = rt::vm_alloc(0, 0x100000, true);
+    std::thread reader([&] {
+        while (!stop)
+            for (uint32_t i = 0; i < 0x100000; i += 0x1000) (void)rd32(b + i);
+    });
+    for (int i = 0; i < 300; ++i) {
+        CHECK(rt::vm_free(b, 0, true));
+        CHECK(rt::vm_alloc(b, 0x100000, true) == b);
+        wr32(b, 1);
+    }
+    stop = true;
+    reader.join();
+    CHECK(rt::vm_free(b, 0, true));
 }
 
 // ---- threads ----

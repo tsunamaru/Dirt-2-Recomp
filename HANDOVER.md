@@ -151,6 +151,19 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - Unicorn 2.1.1 (lifter tests) does not configure itself under `C:\Program Files`: its
   `configure` needs the compiler's short path, then `create_config` for `config-host.h` and
   `x86_64-softmmu/config-target.h`, and `CONFIG_INT128`.
+- Crash in the graphics driver (`nvwgf2umx.dll`, reading a guest address) while a race loads:
+  seen twice, in Baja; the second time in the user's fourth LAN session. The stack is a draw
+  call that creates a texture (`00F66AE0`, "create it on the GPU if it is not there"). Loader
+  threads call the same function and then free the pixels, and the game has no lock between
+  them: if both find the texture missing, one copies pixels the other has freed. The most
+  likely cause: the crash itself did not come back in tests.
+  - `shims/misc/texture_create.cpp`: one thread at a time, and the second takes the result
+    of the first (DX11 renderer).
+  - Freed guest memory was unreadable for a moment on Windows (`zero_range` in
+    `runtime/src/memory.cpp`, decommit and commit). It is zeroed in place now, 49 ms instead
+    of 28 ms for all of a session up to the race; `windows_memory` reads while it frees.
+  With the clash forced (a loader waits until the main thread wants the same texture) the
+  main thread found freed pixels 4 times in one car selection without the lock, never with it.
 - LAN play (README, "Multiplayer on a local network"). The game finds LAN hosts with a
   broadcast of its own and then talks peer to peer; no server is involved. It only needed
   the GFWL calls under it:
@@ -193,7 +206,7 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   takes over as host). "Online" says that LIVE is not signed in. `lan_link.cpp` alone also
   between the PC and the Mac, both ways (4 to 6 ms), and under the Mac's address and thread
   sanitizers. The user raced the PC against the Mac: one whole race went well, the second
-  led to the two fixes above. Not yet: more than two players, D3D9. Seen once: the track
+  led to the two fixes above, then three sessions in a row went well. Not yet: more than two players, D3D9. Seen once: the track
   details in the lobby stay empty for a player who leaves and joins the same game again.
 - Not checked yet: a full career session, wheels, other PCs.
 
