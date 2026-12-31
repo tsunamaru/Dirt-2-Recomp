@@ -14,8 +14,8 @@ The game's own code is lifted mechanically. Windows, DirectX, OpenAL, Bink and G
 | XInput / DirectInput | SDL3 gamepad, keyboard fallback, and automatic touch controller |
 | Win32 window and messages | SDL3 |
 | Bink 1 video | FFmpeg `bink` / `binkaudio` |
-| GFWL (`xlive.dll`) | Offline stub |
-| Winsock | BSD sockets |
+| GFWL (`xlive.dll`) | Offline profile, and LAN play over the port's own UDP/TCP link |
+| Winsock | Reports the network as down (it only served online services that are gone) |
 
 No game data or executable is included. You need your own copy of the game.
 
@@ -147,6 +147,17 @@ Press **up, up, down, down, left, right, left, right, B, A** on the D-pad and bu
 - Don't enter it while looking at cars for sale: that list still offers cars you own by then, and charges for them.
 - The game doesn't save right away: it does after your next race. There is no way back in that profile, so keep a copy of the save if you want one.
 - Money, level and event results stay as they are.
+
+### Multiplayer on a local network
+
+In the motorhome choose **Multiplayer**, then **Local network**: one player creates a game, the others find it with a quick or custom match. It works between copies of this port on Windows and macOS, not with the original game. **Online** stays closed: the services behind it are gone.
+
+- **Firewall:** the first copy on a computer uses port 50010, UDP and TCP; further copies on the same computer use the next ones, up to 50013. Allow `dirt2` in the firewall of each computer. macOS also asks once whether DiRT 2 may find devices on the local network.
+- **Security:** traffic is not encrypted or checked, unlike the original's. Play on networks you trust.
+- **Game files:** the game compares about 60 of its data files with the originals before a network race. A copy with a modified one loses the connection right after loading; `dirt2.log` names the file. What the port patches itself does not count.
+- **Voice chat** is not available.
+- **Racing alone against another computer (for testing):** with `DIRT2_AUTOPILOT=1` the game's AI drives that copy's car from the start signal on. The menus still need a player.
+- **iOS, Android and Switch:** not supported yet. Finding games on iOS needs a permission from Apple (multicast networking).
 
 ### Prebuilt binaries (GitHub Actions)
 
