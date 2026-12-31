@@ -82,7 +82,7 @@ After editing `cases.txt`, run `tests/lifter/assemble.py` to regenerate `cases.b
 | kernel32 | All 186 imports plus the CRT's dynamically resolved APIs (Fls*, EncodePointer, ...): waitables and threads, critical sections, TLS, heaps and virtual memory, files with overlapped I/O, paths, locale and code pages, time, SEH (`RaiseException`, `RtlUnwind`) |
 | user32 / gdi32 | Headless window table, message queue, synchronous `WM_NCCREATE`/`WM_CREATE`, display modes |
 | advapi32, shell32, shlwapi, ole32, oleaut32, version, imagehlp, crypt32, wintrust, winmm | Complete for the imported set |
-| xlive (GFWL) | All 134 ordinals: offline, one local profile, async calls complete through XOVERLAPPED |
+| xlive (GFWL) | All 134 ordinals: one local profile, async calls complete through XOVERLAPPED; sessions, XNet and sockets work on a local network (`lan_link.cpp`), online services report failure |
 | ws2_32 | Network reported as down (online services are gone) |
 | d3d9 | Bridge to DXVK 3.1.1 native on MoltenVK 1.4.1 (see Graphics below) |
 | d3dx9 | Constant tables from CTAB, built-in run-time shaders, input semantics, mip filter/fill |

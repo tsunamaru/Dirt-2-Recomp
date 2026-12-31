@@ -17,6 +17,9 @@ add_library(dirt2_shims OBJECT
   misc/crowd_depth.cpp
   misc/crt_memory.cpp
   xlive/xlive.cpp
+  xlive/xnet.cpp
+  xlive/xsession.cpp
+  xlive/lan_link.cpp
   ws2_32/ws2_32.cpp
   d3d9/bridge.cpp
   d3d9/conformance.cpp
