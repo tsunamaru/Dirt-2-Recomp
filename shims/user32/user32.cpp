@@ -371,8 +371,6 @@ STDCALL(user32, SetWindowsHookExA, 4) { return 0x00020001; }
 STDCALL(user32, UnhookWindowsHookEx, 1) { return 1; }
 STDCALL(user32, CallNextHookEx, 4) { return 0; }
 STDCALL(user32, SendInput, 3) { return a[0]; }
-STDCALL(user32, MapVirtualKeyA, 2) { return 0; }
-STDCALL(user32, ToUnicode, 6) { return 0; }
 STDCALL(user32, CharLowerA, 1) {
     if (a[0] < 0x10000) return uint32_t(std::tolower(int(a[0])));
     for (uint32_t p = a[0]; rd8(p); ++p) wr8(p, uint8_t(std::tolower(rd8(p))));

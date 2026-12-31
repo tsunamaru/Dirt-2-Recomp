@@ -262,6 +262,23 @@ uint32_t dinput_vtable() {
 
 }  // namespace
 
+// The controls menu names a letter or punctuation key by its character on the keyboard's
+// layout, which it asks for in these two steps; keys without one have names in the
+// language file. The virtual key code in between is only passed on, so it is the character.
+STDCALL(user32, MapVirtualKeyA, 2) {  // (DirectInput scancode, MAPVK_VSC_TO_VK_EX)
+    for (int s = 0; a[0] && s < SDL_SCANCODE_COUNT; ++s)
+        if (dik_of(SDL_Scancode(s)) == a[0]) {
+            const SDL_Keycode key = SDL_GetKeyFromScancode(SDL_Scancode(s), SDL_KMOD_NONE, false);
+            return key > ' ' && key < 0x7F ? key : key >= 0xA1 && key <= 0xFFFF ? key : 0;
+        }
+    return 0;
+}
+STDCALL(user32, ToUnicode, 6) {  // (key, scancode, key states, wchar_t*, size, flags)
+    if (!a[0] || !a[3] || !a[4]) return 0;
+    wr16(a[3], uint16_t(a[0]));
+    return 1;
+}
+
 STDCALL(dinput8, DirectInput8Create, 5) {  // (hinst, version, riid, ppvOut, punkOuter)
     if (!a[3]) return DIERR_INVALIDPARAM;
     wr32(a[3], new_object(dinput_vtable(), 0));
