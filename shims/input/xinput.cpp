@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../frontend/chat_input.h"
 #include "../frontend/cheats.h"
 #include "../shim.h"
 #include "../d3d9/capture.h"
@@ -129,8 +130,10 @@ PadState read_keyboard() {
     if (k[SDL_SCANCODE_DOWN]) s.buttons |= XI_DPAD_DOWN;
     if (k[SDL_SCANCODE_LEFT]) { s.buttons |= XI_DPAD_LEFT; s.lx = -32767; }
     if (k[SDL_SCANCODE_RIGHT]) { s.buttons |= XI_DPAD_RIGHT; s.lx = 32767; }
-    if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_SPACE]) s.buttons |= XI_A;
+    if (k[SDL_SCANCODE_RETURN]) s.buttons |= XI_A;
     if (k[SDL_SCANCODE_ESCAPE]) s.buttons |= XI_B;
+    if (chat_open()) return s;  // the other keys write text
+    if (k[SDL_SCANCODE_SPACE]) s.buttons |= XI_A;
     if (k[SDL_SCANCODE_TAB]) s.buttons |= XI_START;
     if (k[SDL_SCANCODE_BACKSPACE]) s.buttons |= XI_BACK;
     if (k[SDL_SCANCODE_W]) s.rt = 255;

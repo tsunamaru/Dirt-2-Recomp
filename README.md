@@ -159,7 +159,7 @@ In the motorhome choose **Multiplayer**, then **Local network**: one player crea
 - **Firewall:** the first copy on a computer uses port 50010, UDP and TCP; further copies on the same computer use the next ones, up to 50013. Allow `dirt2` in the firewall of each computer. macOS also asks once whether DiRT 2 may find devices on the local network.
 - **Security:** traffic is not encrypted or checked, unlike the original's. Play on networks you trust.
 - **Game files:** the game compares about 60 of its data files with the originals before a network race. A copy with a modified one loses the connection right after loading; `dirt2.log` names the file. What the port patches itself does not count.
-- **Voice chat** is not available.
+- **Text chat:** in the lobby press Ctrl (X on a controller, square on a PlayStation one), type on the keyboard and send with Enter. The game leaves out characters its font lacks, such as Cyrillic. Voice chat is not available.
 - **Racing alone against another computer (for testing):** with `DIRT2_AUTOPILOT=1` the game's AI drives that copy's car from the start signal on. The menus still need a player.
 - **iOS, Android and Switch:** not supported yet. Finding games on iOS needs a permission from Apple (multicast networking).
 

@@ -35,7 +35,7 @@ using namespace shim::live;
 namespace {
 
 constexpr uint32_t S_OK = 0, E_FAIL = 0x80004005;
-constexpr uint32_t ERROR_NO_SUCH_USER = 0x525, ERROR_NOT_LOGGED_ON = 0x4E5, ERROR_FUNCTION_FAILED = 0x65B;
+constexpr uint32_t ERROR_NO_SUCH_USER = 0x525, ERROR_NOT_LOGGED_ON = 0x4DD, ERROR_FUNCTION_FAILED = 0x65B;
 constexpr uint32_t XN_SYS_SIGNINCHANGED = 0x0000000A;
 const char* const kUserName = "Player";  // the game shows the driver's name from the career instead
 
@@ -142,9 +142,12 @@ STDCALL_ORD(xlive, 5267, 3) {  // XUserGetSigninInfo(user, flags, *info)
     copy_out(i + 24, 16, kUserName);
     return 0;
 }
-STDCALL_ORD(xlive, 5265, 3) {  // XUserCheckPrivilege(user, priv, *result)
+// XUserCheckPrivilege(user, priv, *result): only LIVE accounts have privileges. The game
+// takes this answer for a yes; with any other the multiplayer chat accepts no text.
+STDCALL_ORD(xlive, 5265, 3) {
+    constexpr uint32_t any_user = 0xFF;  // XUSER_INDEX_ANY
     if (a[2]) wr32(a[2], 0);
-    return a[0] == 0 ? 0 : ERROR_NO_SUCH_USER;
+    return a[0] == 0 || a[0] == any_user ? ERROR_NOT_LOGGED_ON : ERROR_NO_SUCH_USER;
 }
 STDCALL_ORD(xlive, 5264, 5) { return ERROR_NOT_LOGGED_ON; }  // XUserAreUsersFriends
 STDCALL_ORD(xlive, 5292, 4) { return complete(a[3], 0); }    // XUserSetContextEx(user, id, value, ov)

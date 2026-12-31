@@ -30,6 +30,7 @@ add_library(dirt2_shims OBJECT
   frontend/menu_patch.cpp
   frontend/cheats.cpp
   frontend/live_prompt.cpp
+  frontend/chat_input.cpp
   d3d11/reflect.cpp
   d3d11/compiler.cpp
   audio/dsound.cpp

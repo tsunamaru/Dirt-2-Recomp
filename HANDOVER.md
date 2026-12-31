@@ -36,9 +36,17 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   still do), so the game shows its keyboard icons. Builds with the touch controls (Windows
   too) keep it. The game links pads to the player only while it loads the profile
   (`00B41850`) or a control preset; one connected later does nothing until then. Checked with a
-  Windows build made to behave like the macOS one; not on a Mac yet.
+  Windows build made to behave like the macOS one, and by the user on a Mac.
 - The controls menu showed letter keys as "<LNG WIN KEY C>": `MapVirtualKeyA` and
   `ToUnicode` answer now, with the keyboard layout's character.
+- The multiplayer chat took no text, for two reasons. `XUserCheckPrivilege` has to answer
+  "not logged on" (0x4DD, defined wrongly here before) for a local profile, also when asked
+  for any user (0xFF); the lobby's Voice/Chat row works since, too. And the chat reads
+  `WM_CHAR` messages, which nothing sent: `shims/frontend/chat_input.cpp` tells when it is
+  open, and only then the host turns SDL's text input on. While it is open, the keyboard's
+  pad (builds with touch controls) keeps only Enter, Esc and the arrows. Checked between
+  two copies on Windows, one made to behave like the macOS build; not on a Mac yet. SDL
+  gives text only to the window with the focus, so a test in the background shows none.
 - The controls menu names a connected PlayStation controller ("DualSense Controller")
   instead of "Xbox 360 Controller", through the localisation hook; no PS3 disc needed.
 - Unlock code for testing (README): `shims/frontend/cheats.cpp` applies the game's own
@@ -212,7 +220,7 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   takes over as host). "Online" says that LIVE is not signed in. `lan_link.cpp` alone also
   between the PC and the Mac, both ways (4 to 6 ms), and under the Mac's address and thread
   sanitizers. The user raced the PC against the Mac, the last five sessions in a row without
-  trouble. Not yet: more than two players, D3D9. Seen once: the track details in the lobby
+  trouble, then two Macs and the PC together, with the autopilot. Not yet: D3D9. Seen once: the track details in the lobby
   stay empty for a player who leaves and joins the same game again.
 - Not checked yet: a full career session, wheels, other PCs.
 

@@ -30,6 +30,7 @@
 #include "../platform.h"
 #include "recomp/host.h"
 #include "recomp/startup_trace.h"
+#include "../../shims/frontend/chat_input.h"
 #include "../../shims/frontend/cheats.h"
 #include "../../shims/frontend/live_prompt.h"
 #include "../../shims/misc/driver_handbrake.h"
@@ -43,6 +44,7 @@
 #include "../../shims/vfs.h"
 
 namespace shim {
+void* host_window(uint32_t hwnd);
 void post_message(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 void install_resolution_labels();
 void install_menu_patches(bool metalfx_row);
@@ -568,9 +570,26 @@ void translate(const SDL_Event& e) {
             shim::post_message(0, WM_ACTIVATE, 0, 0);
             shim::post_message(0, WM_ACTIVATEAPP, 0, 0);
             break;
+        case SDL_EVENT_TEXT_INPUT:
+            shim::type_into_chat(e.text.text);
+            break;
+        case SDL_EVENT_KEY_DOWN:
+            if (e.key.key == SDLK_BACKSPACE && shim::chat_open()) shim::type_into_chat("\b");
+            break;
         default:
             break;
     }
+}
+
+// Text input is on while the chat takes text.
+void update_text_input() {
+    static bool on = false;
+    if (shim::chat_open() == on) return;
+    auto* window = static_cast<SDL_Window*>(shim::host_window(0));
+    if (!window) return;
+    on = !on;
+    if (!(on ? SDL_StartTextInput(window) : SDL_StopTextInput(window)))
+        rt::log("chat: cannot switch text input: %s", SDL_GetError());
 }
 
 #if !defined(SDL_PLATFORM_WINDOWS)  // the system's Direct3D has its own shader cache
@@ -989,6 +1008,7 @@ int main(int argc, char** argv) {
     shim::install_button_icons();
     shim::install_cheats();
     shim::install_live_prompt();
+    shim::install_chat_input();
     shim::install_file_checks();
     shim::install_griefing();
     shim::install_replay_ring();
@@ -1019,6 +1039,7 @@ int main(int argc, char** argv) {
     // Main thread: pump events (this also runs SDL_RunOnMainThread callbacks).
     while (!g_guest_done) {
         platform::touch::update();
+        update_text_input();
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, 10)) {
             translate(e);
