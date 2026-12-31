@@ -36,6 +36,7 @@
 #include "../../shims/misc/autopilot.h"
 #include "../../shims/misc/file_checks.h"
 #include "../../shims/misc/gravel_hits.h"
+#include "../../shims/misc/griefing.h"
 #include "../../shims/misc/crowd_depth.h"
 #include "../../shims/misc/replay_ring.h"
 #include "../../shims/vfs.h"
@@ -988,6 +989,7 @@ int main(int argc, char** argv) {
     shim::install_cheats();
     shim::install_live_prompt();
     shim::install_file_checks();
+    shim::install_griefing();
     shim::install_replay_ring();
     shim::install_driver_handbrake();
     shim::install_gravel_hits();

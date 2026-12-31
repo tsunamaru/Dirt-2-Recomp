@@ -172,19 +172,29 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
     user's Mac: `system/states.bin` is the menu file the port patches there (MetalFX row).
     `shims/misc/file_checks.cpp` has the originals checked in place of patched files, and
     logs any other mismatch. Reproduced on one PC with the Mac's row in one copy, then fixed.
+  - "Disqualified! You stopped moving" for a car that drove (the user's PC in a Trailblazer
+    race): the original takes a car for stopped when it moved less than 0.1 m since the last
+    frame, for 20 s. At 300 fps that is anything below 108 km/h. `shims/misc/griefing.cpp`
+    runs this check 30 times a second. Measured with two copies on one PC, the AI driving at
+    430 fps: the timer reached 9 s before, stays at 0 now; a parked car is out after 20.0 s.
+    The game has the check on in some sessions only (field +0x6C of the object in `00853060`,
+    from the session's settings; it was off in the ones made by the test script).
   - `lan_trace.log` in the data folder: all LAN traffic of the last run. For the test branch,
     to be taken out before `main`.
   - Cars: the state of each is sent and corrected, not only its controls. Measured between
     two copies on one PC: 0.3 to 0.4 m apart on average, 2 m for a moment in a crash.
   - `DIRT2_AUTOPILOT=1` (`shims/misc/autopilot.cpp`): the AI drives, for tests by one person.
+    The race statistics count a human driver's metres only, and the game removes a player
+    with less than 50 m in two races in a row: that was the PC's "lost your connection".
+    The autopilot keeps that count at 0.
   Checked with two copies on one Windows PC (D3D11): quick match, a whole Croatia rally
   with the AI in both cars, the same results on both, back to the lobby and into the next
   race; leaving and joining again; the host's process killed in the lobby (the other copy
   takes over as host). "Online" says that LIVE is not signed in. `lan_link.cpp` alone also
   between the PC and the Mac, both ways (4 to 6 ms), and under the Mac's address and thread
-  sanitizers. Not yet: a race between the PC and the Mac, more than two players, D3D9.
-  The Mac's build was only checked for syntax. Seen once: the track details in the lobby
-  stay empty for a player who leaves and joins the same game again.
+  sanitizers. The user raced the PC against the Mac: one whole race went well, the second
+  led to the two fixes above. Not yet: more than two players, D3D9. Seen once: the track
+  details in the lobby stay empty for a player who leaves and joins the same game again.
 - Not checked yet: a full career session, wheels, other PCs.
 
 ## Switch 2 CPU clock build installed (2026-11-16)
