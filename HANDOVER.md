@@ -230,6 +230,19 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
     The race statistics count a human driver's metres only, and the game removes a player
     with less than 50 m in two races in a row: that was the PC's "lost your connection".
     The autopilot keeps that count at 0.
+    How fast an AI drives comes from 46 values per driver, blended from the difficulty and
+    the driver's character (`ai/ai_driver_parameter_mappings.xml`). The player's AI follows
+    the chosen difficulty; in network races (`network_player` there and in
+    `ai/ai_driver_config.xml`) it keeps to 22.5 m/s with half the throttle. The autopilot
+    sets the best values for corner speed, braking distance and throttle, and no top speed.
+    Measured: Croatia over LAN 13% faster, a career race in Utah on "Savage" 5.5%; no change
+    in time trials, which already have the best values, and none among the other cars in London.
+    Tried without a gain: less lifting of the throttle, less deviation from the racing line,
+    the AI's overtaking in network races. Corner speeds 10% above the best AI's save 0.2 to
+    2.5% alone on the track, but cost 1 to 5 s and one crash in four races among others.
+    The AI also gives up for good after 20 s without moving, the time before the start
+    included: time trials on stages never left the start line after a while in the vehicle
+    setup. The autopilot resets that timer.
   Checked with two copies on one Windows PC (D3D11): quick match, a whole Croatia rally
   with the AI in both cars, the same results on both, back to the lobby and into the next
   race; leaving and joining again; the host's process killed in the lobby (the other copy

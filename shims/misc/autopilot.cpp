@@ -1,10 +1,17 @@
-// DIRT2_AUTOPILOT=1 lets the game's AI drive the player's car: a second player for LAN
-// races when there is only one person to test them.
+// DIRT2_AUTOPILOT=1 lets the game's AI drive the player's car, as fast as it can: a second
+// player for LAN races when there is only one person to test them, and races that run alone.
 //
 // The game can do this itself, as it does past the finish line: the object that holds the
-// race's vehicles says who drives the player's. The cars' sound update (see
-// gravel_hits.cpp) runs once a frame and leads to that object. As soon as the start
-// releases the controls, the AI gets them; before that it would not notice the start.
+// race's vehicles says who drives the player's. As soon as the start releases the controls,
+// the AI gets them; before that it would not notice the start.
+//
+// How fast an AI drives comes from values blended from the difficulty, and in network races
+// the player's AI keeps to 81 km/h with half the throttle: there it is only meant to roll
+// out after the finish. The autopilot gets the values of the best driver at the highest
+// difficulty. That is all the car can do: asked for higher speeds in corners it gained
+// little alone on the track, and lost time or crashed among others.
+//
+// An AI gives up for good when it stands for 20 s. The time before the start counts.
 //
 // The race statistics count the metres of a human driver only, and the game removes a
 // player from the session who drove less than 50 m in two network races in a row (0085FCE0,
@@ -19,34 +26,51 @@ namespace shim {
 
 namespace {
 
-constexpr uint32_t kUpdateSlot = 0x013454B4;           // thiscall (cars, double* dt)
-constexpr uint32_t kCars = 0x80, kCarCount = 8;        // cars field: pointers
-constexpr uint32_t kVehicle = 0x2C;                    // car field
-constexpr uint32_t kVehicles = 0x55A0;                 // vehicle field: all of the race
-constexpr uint32_t kControls = 0x15C, kDriver = 0x160;  // vehicles fields
+constexpr uint32_t kRace = 0x004405B0, kRaceSlot = 0x012EE0CC;  // thiscall (race, double* dt): once a frame
+constexpr uint32_t kVehicles = 0x1C, kDrivers = 0x30;           // race fields
+constexpr uint32_t kControls = 0x15C, kDriver = 0x160;          // vehicles fields
 constexpr uint32_t kReleased = 4, kAi = 0;
+constexpr uint32_t kPlayersVehicle = 0x00DCA040;  // thiscall (vehicles, n): the player's n-th
+constexpr uint32_t kDriverOf = 0x00945400;        // thiscall (drivers, vehicle): its AI driver
 
-constexpr uint32_t kStateSlot = 0x01333EC8, kState = 0x008B8CB0;  // thiscall (listener, player): its state changed
-constexpr uint32_t kSession = 4;                                  // listener field
-constexpr uint32_t kIdleRaces = 0x12A0;                           // session field
+// AI driver fields
+constexpr uint32_t kConfig = 0x9D8, kTopSpeed = 0xCAC;  // pointer; its field: 0 is none
+constexpr uint32_t kTests = 0x2CC4, kGiveUp = 8;        // pointer to pointers: what it checks all the time
+constexpr uint32_t kGaveUp = 0x14, kStoodFor = 0x18;    // fields of that one: a byte, seconds
+constexpr uint32_t kValues = 0x31A4, kValue = 8;        // pointers to objects; their field
+constexpr uint32_t kCornerSpeed = 10, kBrakeDistance = 11, kThrottle = 12;  // 1 is the best driver's
 
-uint32_t g_update = 0;
+constexpr uint32_t kPlayerState = 0x008B8CB0, kPlayerStateSlot = 0x01333EC8;  // thiscall (listener, player): it changed
+constexpr uint32_t kSession = 4;                                              // listener field
+constexpr uint32_t kIdleRaces = 0x12A0;                                       // session field
 
-void RECOMP_FN cars_update(X86* c) {
-    for (uint32_t i = 0; i < kCarCount; ++i) {
-        const uint32_t car = rd32(c->ecx + kCars + 4 * i);
-        const uint32_t vehicle = car ? rd32(car + kVehicle) : 0;
-        const uint32_t vehicles = vehicle ? rd32(vehicle + kVehicles) : 0;
-        if (!vehicles) continue;
-        if (rd32(vehicles + kControls) == kReleased) wr32(vehicles + kDriver, kAi);  // the game sets it again and again
-        break;
+uint32_t call(X86* c, uint32_t fn, uint32_t object, uint32_t arg) {
+    c->ecx = object;
+    return rt::invoke(c, fn, {arg}, true);
+}
+
+void RECOMP_FN race_update(X86* c) {
+    const uint32_t race = c->ecx, vehicles = rd32(race + kVehicles), drivers = rd32(race + kDrivers);
+    if (vehicles && drivers && rd32(vehicles + kControls) == kReleased) {
+        wr32(vehicles + kDriver, kAi);  // the game sets it again and again
+        const uint32_t vehicle = call(c, kPlayersVehicle, vehicles, 0);
+        if (const uint32_t driver = vehicle ? call(c, kDriverOf, drivers, vehicle) : 0) {
+            for (const uint32_t i : {kCornerSpeed, kBrakeDistance, kThrottle})
+                if (const uint32_t object = rd32(driver + kValues + 4 * i)) wrf32(object + kValue, 1.0F);
+            wrf32(rd32(driver + kConfig) + kTopSpeed, 0.0F);
+            if (const uint32_t test = rd32(rd32(driver + kTests) + 4 * kGiveUp)) {
+                wr8(test + kGaveUp, 0);
+                wrf32(test + kStoodFor, 0.0F);
+            }
+        }
     }
-    rt::lookup(g_update)(c);
+    c->ecx = race;
+    rt::lookup(kRace)(c);
 }
 
 void RECOMP_FN player_state(X86* c) {
     wr32(rd32(c->ecx + kSession) + kIdleRaces, 0);
-    rt::lookup(kState)(c);
+    rt::lookup(kPlayerState)(c);
 }
 
 }  // namespace
@@ -54,9 +78,12 @@ void RECOMP_FN player_state(X86* c) {
 void install_autopilot() {
     const char* on = std::getenv("DIRT2_AUTOPILOT");
     if (!on || *on != '1') return;
-    g_update = rd32(kUpdateSlot);  // the game's, or the wrapper of install_gravel_hits()
-    wr32(kUpdateSlot, rt::alloc_thunk(cars_update));
-    if (rd32(kStateSlot) == kState) wr32(kStateSlot, rt::alloc_thunk(player_state));
+    if (rd32(kRaceSlot) != kRace || rd32(kPlayerStateSlot) != kPlayerState) {
+        rt::log("autopilot: not available, vtable slots hold 0x%08X and 0x%08X", rd32(kRaceSlot), rd32(kPlayerStateSlot));
+        return;
+    }
+    wr32(kRaceSlot, rt::alloc_thunk(race_update));
+    wr32(kPlayerStateSlot, rt::alloc_thunk(player_state));
     rt::log("autopilot: on");
 }
 

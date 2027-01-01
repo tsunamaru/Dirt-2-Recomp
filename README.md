@@ -160,7 +160,7 @@ In the motorhome choose **Multiplayer**, then **Local network**: one player crea
 - **Security:** traffic is not encrypted or checked, unlike the original's. Play on networks you trust.
 - **Game files:** the game compares about 60 of its data files with the originals before a network race. A copy with a modified one loses the connection right after loading; `dirt2.log` names the file. What the port patches itself does not count.
 - **Text chat:** in the lobby press Ctrl (X on a controller, square on a PlayStation one), type on the keyboard and send with Enter. The game leaves out characters its font lacks, such as Cyrillic. Voice chat is not available.
-- **Racing alone against another computer (for testing):** with `DIRT2_AUTOPILOT=1` the game's AI drives that copy's car from the start signal on. The menus still need a player.
+- **Racing alone against another computer (for testing):** with `DIRT2_AUTOPILOT=1` the game's AI drives that copy's car from the start signal on, as well as it can on the highest difficulty. This works in career races and time trials too. The menus still need a player.
 - **iOS, Android and Switch:** not supported yet. Finding games on iOS needs a permission from Apple (multicast networking).
 
 ### Prebuilt binaries (GitHub Actions)
