@@ -17,6 +17,11 @@
 //
 // An AI gives up for good when it stands for 20 s. The time before the start counts.
 //
+// Until the start lets a car go, the game keeps the AI's throttle from the engine: it idles at
+// the lights, and the car hardly moves for half a second, where a player has the revs up. So the
+// autopilot's engine gets them, and the AI its foot on the throttle, when the handbrake opens. Not
+// before: the game does not tell the wait for the lights from the vehicle setup.
+//
 // The race statistics count the metres of a human driver only, and the game removes a
 // player from the session who drove less than 50 m in two network races in a row (0085FCE0,
 // "You have lost your connection"). So its count of such races is kept at 0.
@@ -37,10 +42,20 @@ constexpr uint32_t kReleased = 4, kAi = 0;
 constexpr uint32_t kPlayersVehicle = 0x00DCA040;  // thiscall (vehicles, n): the player's n-th
 constexpr uint32_t kDriverOf = 0x00945400;        // thiscall (drivers, vehicle): its AI driver
 
+constexpr uint32_t kCar = 0x30;  // vehicle field
+
+// car fields
+constexpr uint32_t kHandbrake = 0x1208;
+constexpr uint32_t kBody = 0x1180, kMotion = 0xC, kVelocity = 0x1D0;    // pointer; its pointer; the field of that, m/s
+constexpr uint32_t kRevLimit = 0x1A88;                                  // rad/s
+constexpr uint32_t kRevs[] = {0x1AB4, 0x1AC0, 0x1AF0, 0x1AF4};          // rad/s; the game sets all four when it resets a car
+
 // AI driver fields
+constexpr uint32_t kThrottlePedal = 0x94, kBrakePedal = 0x90;  // before the driver: they follow what the AI wants
 constexpr uint32_t kConfig = 0x9D8, kTopSpeed = 0xCAC;  // pointer; its field: 0 is none
-constexpr uint32_t kTests = 0x2CC4, kGiveUp = 8;        // pointer to pointers: what it checks all the time
-constexpr uint32_t kGaveUp = 0x14, kStoodFor = 0x18;    // fields of that one: a byte, seconds
+constexpr uint32_t kTests = 0x2CC4, kWaitForStart = 3, kGiveUp = 8;  // pointer to pointers: what it checks all the time
+constexpr uint32_t kTrue = 8;                           // field of every one: a byte
+constexpr uint32_t kGaveUp = 0x14, kStoodFor = 0x18;    // fields of kGiveUp: a byte, seconds
 constexpr uint32_t kValues = 0x31A4, kValue = 8;        // pointers to objects; their field
 constexpr uint32_t kCornerSpeed = 10, kBrakeDistance = 11, kThrottle = 12;  // 1 is the best driver's
 constexpr uint32_t kTraits = 0x3288, kNone = ~0U;       // the driver's trait each value comes from
@@ -54,12 +69,37 @@ uint32_t call(X86* c, uint32_t fn, uint32_t object, uint32_t arg) {
     return rt::invoke(c, fn, {arg}, true);
 }
 
+bool stands(uint32_t car) {
+    const uint32_t body = rd32(car + kBody), motion = body ? rd32(body + kMotion) : 0;
+    if (!motion) return false;
+    const float x = rdf32(motion + kVelocity), y = rdf32(motion + kVelocity + 4), z = rdf32(motion + kVelocity + 8);
+    return x * x + y * y + z * z < 1.0F;
+}
+
+// Starts the car like a player who holds the throttle down at the lights.
+void launch(uint32_t vehicle, uint32_t driver, bool released) {
+    static bool waiting = false;
+    const uint32_t car = rd32(vehicle + kCar), test = rd32(rd32(driver + kTests) + 4 * kWaitForStart);
+    if (!released || (test && rd8(test + kTrue))) {  // in rallies the cars behind the first still drive up to the line
+        waiting = true;
+    } else if (waiting && car && !rd8(car + kHandbrake)) {
+        waiting = false;
+        if (!stands(car)) return;
+        for (const uint32_t revs : kRevs) wrf32(car + revs, rdf32(car + kRevLimit));
+        wrf32(driver - kThrottlePedal, 1.0F);
+        wrf32(driver - kBrakePedal, 0.0F);
+    }
+}
+
 void RECOMP_FN race_update(X86* c) {
     const uint32_t race = c->ecx, vehicles = rd32(race + kVehicles), drivers = rd32(race + kDrivers);
-    if (vehicles && drivers && rd32(vehicles + kControls) == kReleased) {
-        wr32(vehicles + kDriver, kAi);  // the game sets it again and again
+    if (vehicles && drivers) {
+        const bool released = rd32(vehicles + kControls) == kReleased;
+        if (released) wr32(vehicles + kDriver, kAi);  // the game sets it again and again
         const uint32_t vehicle = call(c, kPlayersVehicle, vehicles, 0);
-        if (const uint32_t driver = vehicle ? call(c, kDriverOf, drivers, vehicle) : 0) {
+        const uint32_t driver = vehicle ? call(c, kDriverOf, drivers, vehicle) : 0;
+        if (driver) launch(vehicle, driver, released);
+        if (driver && released) {
             for (const uint32_t i : {kCornerSpeed, kBrakeDistance, kThrottle}) {
                 wr32(driver + kTraits + 4 * i, kNone);
                 if (const uint32_t object = rd32(driver + kValues + 4 * i)) wrf32(object + kValue, 1.0F);

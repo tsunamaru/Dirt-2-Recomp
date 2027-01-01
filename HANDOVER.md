@@ -249,6 +249,16 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
     The AI also gives up for good after 20 s without moving, the time before the start
     included: time trials on stages never left the start line after a while in the vehicle
     setup. The autopilot resets that timer.
+    While the handbrake holds the car at the start (in rallies also at the line, once the car
+    has rolled up to it), the game keeps the AI's throttle from the engine. So the car left at
+    idle revs and hardly moved for half a second. When the handbrake opens, the autopilot sets
+    the engine to its rev limit and the AI's throttle pedal to the floor: what a player gets by
+    holding the throttle. Ladang Long over LAN, Evolution X: 40 km/h after 1.15 s instead of
+    1.9 s for the first car, 0.9 s instead of 1.7 s for the second; 80 km/h after 2.9 s instead
+    of 3.7 s. Revving during the wait gives the same times, but the game is in the same state in
+    the vehicle setup, and nothing was found that announces the lights in every kind of race.
+    Without the AI's traction control: under 0.1 s. Starts also checked in a time trial, career
+    rallycross, Land Rush, Raid and Gate Crasher.
   Checked with two copies on one Windows PC (D3D11): quick match, a whole Croatia rally
   with the AI in both cars, the same results on both, back to the lobby and into the next
   race; leaving and joining again; the host's process killed in the lobby (the other copy
