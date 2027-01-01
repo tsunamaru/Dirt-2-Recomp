@@ -11,6 +11,10 @@
 // difficulty. That is all the car can do: asked for higher speeds in corners it gained
 // little alone on the track, and lost time or crashed among others.
 //
+// The game works the values out again all the time, one driver a frame, while the AIs are
+// already thinking on other threads: with two cars every second frame. It skips a value
+// that comes from none of the driver's traits.
+//
 // An AI gives up for good when it stands for 20 s. The time before the start counts.
 //
 // The race statistics count the metres of a human driver only, and the game removes a
@@ -39,6 +43,7 @@ constexpr uint32_t kTests = 0x2CC4, kGiveUp = 8;        // pointer to pointers: 
 constexpr uint32_t kGaveUp = 0x14, kStoodFor = 0x18;    // fields of that one: a byte, seconds
 constexpr uint32_t kValues = 0x31A4, kValue = 8;        // pointers to objects; their field
 constexpr uint32_t kCornerSpeed = 10, kBrakeDistance = 11, kThrottle = 12;  // 1 is the best driver's
+constexpr uint32_t kTraits = 0x3288, kNone = ~0U;       // the driver's trait each value comes from
 
 constexpr uint32_t kPlayerState = 0x008B8CB0, kPlayerStateSlot = 0x01333EC8;  // thiscall (listener, player): it changed
 constexpr uint32_t kSession = 4;                                              // listener field
@@ -55,8 +60,10 @@ void RECOMP_FN race_update(X86* c) {
         wr32(vehicles + kDriver, kAi);  // the game sets it again and again
         const uint32_t vehicle = call(c, kPlayersVehicle, vehicles, 0);
         if (const uint32_t driver = vehicle ? call(c, kDriverOf, drivers, vehicle) : 0) {
-            for (const uint32_t i : {kCornerSpeed, kBrakeDistance, kThrottle})
+            for (const uint32_t i : {kCornerSpeed, kBrakeDistance, kThrottle}) {
+                wr32(driver + kTraits + 4 * i, kNone);
                 if (const uint32_t object = rd32(driver + kValues + 4 * i)) wrf32(object + kValue, 1.0F);
+            }
             wrf32(rd32(driver + kConfig) + kTopSpeed, 0.0F);
             if (const uint32_t test = rd32(rd32(driver + kTests) + 4 * kGiveUp)) {
                 wr8(test + kGaveUp, 0);

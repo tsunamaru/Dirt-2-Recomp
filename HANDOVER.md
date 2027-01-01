@@ -235,8 +235,14 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
     the chosen difficulty; in network races (`network_player` there and in
     `ai/ai_driver_config.xml`) it keeps to 22.5 m/s with half the throttle. The autopilot
     sets the best values for corner speed, braking distance and throttle, and no top speed.
-    Measured: Croatia over LAN 13% faster, a career race in Utah on "Savage" 5.5%; no change
-    in time trials, which already have the best values, and none among the other cars in London.
+    The game works the values out again from the driver's traits, one driver a frame, while
+    the AIs think on other threads. So the autopilot also cuts the values off from the
+    traits; without that they held only every second frame in a race of two.
+    Measured: 25% less time for the same part of Croatia over LAN, 5.5% for a career race in
+    Utah on "Savage"; no change in time trials, which already have the best values, and none
+    among the other cars in London. Ladang Long (Malaysia): 4:03 and 4:07 over LAN in an
+    Evolution X; in a free race on "Hardcore" level with the best opponents, which have 10%
+    more grip than a player's car.
     Tried without a gain: less lifting of the throttle, less deviation from the racing line,
     the AI's overtaking in network races. Corner speeds 10% above the best AI's save 0.2 to
     2.5% alone on the track, but cost 1 to 5 s and one crash in four races among others.
