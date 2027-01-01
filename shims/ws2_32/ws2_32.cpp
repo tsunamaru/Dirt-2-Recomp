@@ -1,6 +1,8 @@
 // Winsock (ordinals). The game only uses these sockets for the online (Quazal) and
-// update services, which no longer exist, so the network reports itself down. LAN play
-// goes through xlive.dll's (xlive/xnet.cpp).
+// update services, which no longer exist, and for the in-game ads, so the network reports
+// itself down. LAN play goes through xlive.dll's (xlive/xnet.cpp).
+// Do not connect these to real sockets: the ad module downloads scripts from an address
+// that anyone may hold now, and runs them (misc/in_game_ads.cpp keeps it from starting).
 // Byte-order helpers and address parsing are real.
 #if defined(_WIN32)
 #include <cstdio>

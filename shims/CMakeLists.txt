@@ -17,6 +17,7 @@ add_library(dirt2_shims OBJECT
   misc/autopilot.cpp
   misc/file_checks.cpp
   misc/griefing.cpp
+  misc/in_game_ads.cpp
   misc/crowd_depth.cpp
   misc/texture_create.cpp
   misc/crt_memory.cpp

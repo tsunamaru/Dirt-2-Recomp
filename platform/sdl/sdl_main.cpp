@@ -38,6 +38,7 @@
 #include "../../shims/misc/file_checks.h"
 #include "../../shims/misc/gravel_hits.h"
 #include "../../shims/misc/griefing.h"
+#include "../../shims/misc/in_game_ads.h"
 #include "../../shims/misc/crowd_depth.h"
 #include "../../shims/misc/replay_ring.h"
 #include "../../shims/misc/texture_create.h"
@@ -1011,6 +1012,7 @@ int main(int argc, char** argv) {
     shim::install_chat_input();
     shim::install_file_checks();
     shim::install_griefing();
+    shim::install_in_game_ads();
     shim::install_replay_ring();
     shim::install_driver_handbrake();
     shim::install_gravel_hits();

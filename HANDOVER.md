@@ -124,6 +124,13 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   It did not come back by itself in tests. With the clash forced (a loader waits until the
   main thread wants the same texture) the main thread found freed pixels 4 times in one car
   selection without the lock, never with it. The user then played five sessions without it.
+- The in-game ads (IGA Worldwide's SDK, 00401000 on) no longer start, as the user asked.
+  At the start the SDK asked 72.3.184.153:4077 over plain HTTP for its settings, and it can
+  download a Lua script from there and run it; its igaworldwide.com name is only text in a
+  request. The port never let it out (`shims/ws2_32/ws2_32.cpp` fails every connection),
+  but it ran up to its first socket. `shims/misc/in_game_ads.cpp` keeps the plugin from
+  creating its object (008CD700, field +0x98), which everything else there checks first.
+  Checked on Windows in a LAN race: no object, no SDK session, no socket.
 - User report, a bug of the original too: all sound was gone once the output changed
   (Bluetooth headphones off or on again), on Windows and macOS. OpenAL Soft stays on the
   output it opened. `shims/audio/openal.cpp` now moves it: a thread looks every 250 ms

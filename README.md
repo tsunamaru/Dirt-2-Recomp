@@ -15,7 +15,7 @@ The game's own code is lifted mechanically. Windows, DirectX, OpenAL, Bink and G
 | Win32 window and messages | SDL3 |
 | Bink 1 video | FFmpeg `bink` / `binkaudio` |
 | GFWL (`xlive.dll`) | Offline profile, and LAN play over the port's own UDP/TCP link |
-| Winsock | Reports the network as down (it only served online services that are gone) |
+| Winsock | Reports the network as down (it only served online services that are gone, and the in-game ads, which the port never starts) |
 
 No game data or executable is included. You need your own copy of the game.
 
