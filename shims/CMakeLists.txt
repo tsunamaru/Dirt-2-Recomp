@@ -11,6 +11,7 @@ add_library(dirt2_shims OBJECT
   user32/user32.cpp
   misc/misc.cpp
   misc/envmap_list.cpp
+  misc/database_walk.cpp
   misc/replay_ring.cpp
   misc/driver_handbrake.cpp
   misc/gravel_hits.cpp

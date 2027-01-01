@@ -7,6 +7,12 @@
 01161960
 # 00CD70D0  envmap list walk, run over a copy of the list: shims/misc/envmap_list.cpp
 00CD70D0
+# 006F5CC0  walk over a resource database; 00F3BD10, 00F4E3E0 and 00F4E440  add and remove a
+# resource. Kept apart: shims/misc/database_walk.cpp
+006F5CC0
+00F3BD10
+00F4E3E0
+00F4E440
 # 011D5F30, 011D5EB0  the C runtime's memcpy/memmove and memset: shims/misc/crt_memory.cpp
 011D5F30 cdecl 3
 011D5EB0 cdecl 3

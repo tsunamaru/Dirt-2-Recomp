@@ -92,6 +92,19 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   `DIRT2_CROWD_ULTRA=1` or `0` decides instead. Checked on Windows with `0`, also with the
   MetalFX row forced on; confirmed by the user on the M1 Max.
   Not done: tessellating the picture only, which would save three quarters of it.
+- A Mac crashed while a LAN race loaded: `006F5CC0` <- `008E0B70` on a loader thread, guest
+  address 4, on the M1 Max in the third race of a session. Bug of the original game, on any
+  machine. `008E0B70` walks the lists of the resource database "WorldDatabase" with its lock,
+  while the main thread makes and deletes environment map cameras in it without. Measured on
+  Windows in one race load: 25 to 48 changes during a walk, and 3 times two threads in the
+  same database at once, which can leave a deleted entry in a list.
+  `shims/misc/database_walk.cpp` keeps them apart: a change waits until no other thread walks
+  that database (walks take up to some ms), at most 1 s so that nothing can hang, and then
+  logs "changed anyway". With it: none of either, also with the walk slowed down; the 1 s
+  limit checked with a walk of 7 s. The crash itself never came on Windows, not even without
+  the fix and with 12,000 changes during a walk. Not run on a Mac yet.
+  Four new functions in `hooks.txt`: **lift again before building**. CMake says so now when
+  the lifted code lacks a hook (`recomp lift` lists them in `funcs.h`).
 - The motorhome's "LIVE [Home]" prompt is gone on all platforms (user request; there is no
   overlay to open): `shims/frontend/live_prompt.cpp`, through two vtable slots, so no new
   lift. Checked on Windows (D3D11): motorhome, tour map and back twice, no trace of it.
