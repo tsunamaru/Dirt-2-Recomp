@@ -143,6 +143,22 @@ The game shows them when the first controller is a PlayStation one as it starts.
 
 A macOS build shows keyboard icons while no controller is connected. If you connect one after your profile has loaded, choose its preset under **Options → Controls → Choose preset**: the game links controllers only when it loads the profile. Reconnecting one works without that.
 
+### Shadow and ground cover distance
+
+**Options → Graphics**, in the motorhome and in the pause menu, ends with two rows the original doesn't have. They multiply the game's own distances, which even its Ultra preset doesn't change.
+
+| | 1x (vanilla) | 2x | 4x | 8x | 16x |
+|---|---|---|---|---|---|
+| **Shadow distance:** shadows end at | 80 m | 160 m | 320 m | 640 m | 1280 m |
+| **Shadow distance:** they start to fade at | 27 m | 43 m | 75 m | 139 m | 267 m |
+| **Ground cover distance:** plants | 45 m | 90 m | 180 m | 360 m | 720 m |
+| **Ground cover distance:** grass, by track | 100–250 m | 200–500 m | 400–1000 m | 800–2000 m | 1600–4000 m |
+
+- **Shadow distance** works once you leave the menu; after a change during a race, some distant trees get theirs only on the next track. The shadow map grows with the distance, so shadows stay as sharp up to 8x and are half as sharp at 16x. With **Shadows** on High it takes 128 MB of graphics memory at 4x and 512 MB from 8x on. It grows less with DX9 and on phones and the Switch, so shadows there get coarser earlier.
+- **Ground cover distance** counts from the next track on, and needs **Ground cover** switched on. Like in the original it fades in over the distance. One view has room for 50,000 pieces of grass: in a few very open places (Morocco, China) grass therefore ends earlier at 8x and 16x, also with a fade. How far it can be seen at all depends on the track, so 8x and 16x often look the same.
+- With **DX9**, a game started at 1x keeps the original's room for 10,000 pieces. Restart it after raising the ground cover distance.
+- The presets leave both rows as they are.
+
 ### Unlock code (for testing)
 
 Press **up, up, down, down, left, right, left, right, B, A** on the D-pad and buttons of the first controller (circle, then cross on a PlayStation one), or the arrow keys, Esc and Enter without a controller. The sound of buying a car confirms it. All events and locations open, and you own every car with its top upgrade, plus nearly all liveries.

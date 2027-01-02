@@ -20,6 +20,7 @@ add_library(dirt2_shims OBJECT
   misc/griefing.cpp
   misc/in_game_ads.cpp
   misc/crowd_depth.cpp
+  misc/draw_distance.cpp
   misc/texture_create.cpp
   misc/crt_memory.cpp
   xlive/xlive.cpp
@@ -30,6 +31,7 @@ add_library(dirt2_shims OBJECT
   d3d9/bridge.cpp
   d3d9/conformance.cpp
   frontend/menu_patch.cpp
+  frontend/distance_rows.cpp
   frontend/cheats.cpp
   frontend/live_prompt.cpp
   frontend/chat_input.cpp

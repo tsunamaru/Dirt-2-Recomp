@@ -40,6 +40,7 @@
 #include "../../shims/misc/griefing.h"
 #include "../../shims/misc/in_game_ads.h"
 #include "../../shims/misc/crowd_depth.h"
+#include "../../shims/misc/draw_distance.h"
 #include "../../shims/misc/replay_ring.h"
 #include "../../shims/misc/texture_create.h"
 #include "../../shims/vfs.h"
@@ -50,6 +51,7 @@ void post_message(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 void install_resolution_labels();
 void install_menu_patches(bool metalfx_row);
 void install_crowd_options(bool tessellation, const std::string& saved);
+void install_distance_options(const std::string& saved);
 void install_button_icons();
 int read_metalfx_setting(const std::string& path);
 }
@@ -1006,6 +1008,7 @@ int main(int argc, char** argv) {
     shim::install_resolution_labels();
     shim::install_menu_patches(platform::metalfx_supported());
     shim::install_crowd_options(platform::hardware_tessellation(), g_hw_config);
+    shim::install_distance_options(g_hw_config);
     shim::install_button_icons();
     shim::install_cheats();
     shim::install_live_prompt();
@@ -1018,6 +1021,7 @@ int main(int argc, char** argv) {
     shim::install_gravel_hits();
     shim::install_autopilot();
     shim::install_crowd_depth();
+    shim::install_draw_distance();
     shim::install_texture_create();
 
 #if defined(DIRT2_SWITCH_DXVK) && !defined(DIRT2_SWITCH_RELEASE)

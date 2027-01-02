@@ -25,6 +25,10 @@
 // motorhome: 138 fps on high, 52 on ultra), so there system/hardware_settings_options.xml
 // loses the option, and the ultra detail preset and saved settings get high instead.
 //
+// SHADOW DISTANCE and GROUND COVER DISTANCE: two rows more, after the other settings
+// (distance_rows.h). system/states.bin gets the rows, hardware_settings_options.xml their
+// options, and the first-run and saved settings the default.
+//
 // PlayStation button icons: a build with the player's own PS3 disc copy
 // (DIRT2_PS3_DIR) has playstation_buttons.bin next to the executable, written by
 // tools/scripts/ps3_button_icons.py. frontend/b_persistent.pssg gets those icons in
@@ -34,6 +38,7 @@
 // With a PlayStation controller the localisation lookup answers that one's name.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cctype>
@@ -48,7 +53,9 @@
 #include <string_view>
 #include <vector>
 
+#include "../misc/draw_distance.h"
 #include "../vfs.h"
+#include "distance_rows.h"
 #include "recomp/host.h"
 #include "recomp/x86.h"
 
@@ -62,6 +69,7 @@ constexpr const char* kMetalFxTitle = "lng_metalfx_combo_title";
 constexpr const char* kMetalFxText = "METALFX";  // the menu's titles are capitals
 constexpr const char* kXInputPreset = "lng_controls_preset_xinput";  // "Xbox 360 Controller"
 uint32_t g_metalfx_text = 0;  // guest copy of kMetalFxText once the row is installed
+std::vector<std::pair<std::string, uint32_t>> g_distance_texts;  // ids and guest texts of the distance rows
 
 std::string read_file(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -148,6 +156,28 @@ struct States {
         }
         return -1;
     }
+    void set(size_t n, const char* key, const std::string& value) {
+        if (const long a = attr(n, key); a >= 0) attrs[a] = sid(value);
+    }
+    // Copies of nodes, with attributes of their own, as one more block of siblings at the
+    // end. Returns the first one.
+    uint32_t copy_nodes(const std::vector<uint32_t>& from) {
+        const auto first = uint32_t(count());
+        for (const uint32_t n : from) {
+            std::vector<uint32_t> node(nodes.begin() + 6 * n, nodes.begin() + 6 * n + 6);
+            const uint32_t a = 2 * node[3], size = 2 * node[2];
+            const std::vector<uint32_t> own(attrs.begin() + a, attrs.begin() + a + size);
+            if (size) node[3] = uint32_t(attrs.size() / 2);
+            attrs.insert(attrs.end(), own.begin(), own.end());
+            nodes.insert(nodes.end(), node.begin(), node.end());
+        }
+        return first;
+    }
+    std::vector<uint32_t> children(size_t n) const {
+        std::vector<uint32_t> c;
+        for (uint32_t k = 0; k < nodes[6 * n + 4]; ++k) c.push_back(nodes[6 * n + 5] + k);
+        return c;
+    }
     long child(size_t n, const char* node_name) const {
         const size_t first = nodes[6 * n + 5];
         for (uint32_t k = 0; k < nodes[6 * n + 4]; ++k)
@@ -222,6 +252,91 @@ bool patch_states(const std::string& in, const std::string& out) {
     return false;
 }
 
+// Adds the distance rows to one of the two graphics menus (motorhome, pause). Its list of rows moves to the
+// end of the file with the new ones in it, and every row gets its slot number again.
+bool add_distance_rows(States& s, size_t generic) {
+    auto value = [&](long a) -> const std::string& { return s.strings[s.attrs[a]]; };
+    for (const DistanceRow& row : kDistanceRow) {
+        std::vector<uint32_t> list = s.children(generic);
+        const auto model = std::find_if(list.begin(), list.end(), [&](uint32_t item) {
+            const long id = s.attr(item, "id");
+            return id >= 0 && value(id) == row.after;
+        });
+        if (model == list.end()) return false;
+        const auto place = uint32_t(model - list.begin()) + 1;
+        list.insert(model + 1, *model);
+        s.nodes[6 * generic + 5] = s.copy_nodes(list);
+        s.nodes[6 * generic + 4] += 1;
+        const uint32_t added = s.nodes[6 * generic + 5] + place;
+        s.nodes[6 * added + 5] = s.copy_nodes(s.children(added));
+        const long title = s.child(added, "IBTextStatic"), combo = s.child(added, "IBHWConfigBasedCombo");
+        const long flow = s.child(generic, "itemflow");
+        if (title < 0 || combo < 0 || flow < 0) return false;
+        s.set(added, "id", row.item);
+        s.set(title, "string", row.title_id);
+        s.set(combo, "data", row.data);
+        // The order for the pad: one id per line.
+        std::string order = s.strings[s.nodes[6 * flow + 1]];
+        const size_t line = order.find(std::string(row.after) + "\r\n");
+        if (line == std::string::npos) return false;
+        order.insert(line + std::strlen(row.after), std::string("\r\n") + row.item);
+        s.nodes[6 * flow + 1] = s.sid(order);
+    }
+    // Slots: in the order they had, a new row right behind its model.
+    std::vector<std::pair<int, uint32_t>> rows;
+    for (const uint32_t item : s.children(generic))
+        if (const long g = s.attr(item, "glyph"); g >= 0 && value(g).find(".root.library") != std::string::npos)
+            rows.emplace_back(std::atoi(value(g).c_str()), item);
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t slot = 0; slot < rows.size(); ++slot) {
+        const uint32_t item = rows[slot].second;
+        const std::string number = std::to_string(slot);
+        s.set(item, "glyph", number + ".root.library");
+        for (const uint32_t part : s.children(item)) {
+            if (s.name(part) == "IBScreenGenericData") s.set(part, "index", number);
+            const long link = s.name(part) == "IBGlyphLink" ? s.attr(part, "linked_glyph") : -1;
+            if (link >= 0) s.set(part, "linked_glyph", number + value(link).substr(value(link).find('.')));
+        }
+    }
+    return true;
+}
+
+bool patch_distance_rows(const std::string& in, const std::string& out) {
+    States s;
+    if (!s.parse(read_file(in))) return false;
+    int found = 0;
+    for (size_t n = 0, count = s.count(); n < count; ++n) {
+        if (s.name(n) != "ScreenGarageDecorator" && s.name(n) != "ScreenPauseDecorator") continue;
+        const long id = s.attr(n, "id");
+        const std::string name = id < 0 ? "" : s.strings[s.attrs[id]];
+        if (name != "rv_graphics_options" && name != "pause_graphics_options") continue;
+        const long generic = s.child(n, "ScreenGeneric");
+        if (generic < 0 || !add_distance_rows(s, size_t(generic))) return false;
+        ++found;
+    }
+    return found == 2 && write_file(out, s.encode());
+}
+
+std::string distance_label_id(int level) { return "lng_distance_" + std::to_string(kDistanceScale[level]) + "x"; }
+
+// Their categories. An option's name is its level here.
+bool patch_distance_options(const std::string& in, const std::string& out) {
+    std::string x = read_file(in), categories;
+    const size_t at = x.find("<category name=\"shadows\"");
+    if (at == std::string::npos) return false;
+    for (const DistanceRow& row : kDistanceRow) {
+        categories += std::string("<category name=\"") + row.category + "\" >\r\n";
+        for (int level = 0; level < kDistanceLevels; ++level) {
+            const std::string number = std::to_string(level);
+            categories += "      <option name=\"" + number + "\" translation=\"" + distance_label_id(level) + "\" >\r\n        <" +
+                          row.element + " level=\"" + number + "\" />\r\n      </option>\r\n";
+        }
+        categories += "    </category>\r\n\r\n    ";
+    }
+    x.insert(at, categories);
+    return write_file(out, x);
+}
+
 // The aspect category becomes off/on (the options' names give the Off/On
 // labels, as for skidmarks) and leaves the detail presets.
 bool patch_options(const std::string& in, const std::string& out) {
@@ -263,6 +378,23 @@ bool patch_defaults(const std::string& in, const std::string& out) {
     if (!find_aspect(x, at, len)) return false;
     x.replace(at, len, "metalfx");
     return write_file(out, x);
+}
+
+// Settings saved before the distance rows existed get the game's own distances.
+bool add_distance_settings(std::string& x) {
+    const size_t end = x.rfind("</hardware_settings_config>");
+    if (end == std::string::npos) return false;
+    std::string missing;
+    for (const DistanceRow& row : kDistanceRow)
+        if (x.find(std::string("<") + row.element + " ") == std::string::npos)
+            missing += std::string("\t<") + row.element + " level=\"0\" />\r\n";
+    x.insert(end, missing);
+    return true;
+}
+
+bool patch_distance_defaults(const std::string& in, const std::string& out) {
+    std::string x = read_file(in);
+    return add_distance_settings(x) && write_file(out, x);
 }
 
 // Takes ultra out of the crowd category; the detail presets that name it name high.
@@ -343,6 +475,42 @@ void install_crowd_options(bool tessellation, const std::string& saved) {
     if (!find_attribute(settings, "crowd", "tessellation", at, len) || settings.compare(at, len, "true") != 0) return;
     settings.replace(at, len, "false");
     if (write_file(saved, settings)) rt::log("menu: saved crowd setting changed from ultra to high");
+}
+
+// Also goes on from the other patches' copies. saved: the game's saved settings.
+void install_distance_options(const std::string& saved) {
+    const std::string dir = vfs::data_dir() + "/overlay";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const struct {
+        const char* rel;
+        bool (*fn)(const std::string&, const std::string&);
+    } patches[] = {{"system/states.bin", patch_distance_rows},
+                   {"system/hardware_settings_options.xml", patch_distance_options},
+                   {"system/hardware_settings_config.xml", patch_distance_defaults}};
+    std::vector<std::string> copies;
+    for (const auto& p : patches) {  // all or nothing: a row without its setting stops the menu
+        const std::string name = std::filesystem::path(p.rel).filename().string();
+        copies.push_back(dir + "/distance_" + name);
+        if (!p.fn(vfs::host_path(std::string(vfs::kInstallDir) + "\\" + p.rel), copies.back())) {
+            rt::log("menu: cannot patch %s, distance rows not added", p.rel);
+            return;
+        }
+    }
+    if (!install_distance_rows()) return;
+    for (size_t i = 0; i < copies.size(); ++i) vfs::set_override(patches[i].rel, copies[i]);
+    for (const DistanceRow& row : kDistanceRow) g_distance_texts.emplace_back(row.title_id, rt::guest_strdup(row.title));
+    for (int level = 0; level < kDistanceLevels; ++level)
+        g_distance_texts.emplace_back(distance_label_id(level),
+                                      rt::guest_strdup(std::to_string(kDistanceScale[level]) + (level ? "x" : "x (vanilla)")));
+
+    std::string settings = read_file(saved);
+    const std::string before = settings;
+    if (add_distance_settings(settings) && settings != before) write_file(saved, settings);
+    for (const DistanceRow& row : kDistanceRow) {
+        size_t at, len;
+        if (find_attribute(settings, row.element, "level", at, len)) row.set_level(std::atoi(settings.c_str() + at));
+    }
 }
 
 namespace {
@@ -443,9 +611,11 @@ extern "C" void RECOMP_FN f_01161960_orig(X86* c);
 extern "C" void RECOMP_FN f_01161960(X86* c) {
     if (const uint32_t p = rd32(c->esp + 4)) {
         const char* id = reinterpret_cast<const char*>(rt::host_ptr(p));
-        const uint32_t text = std::strcmp(id, kMetalFxTitle) == 0    ? g_metalfx_text
-                              : std::strcmp(id, kXInputPreset) == 0 ? pad_name_text()
-                                                                    : 0;
+        uint32_t text = std::strcmp(id, kMetalFxTitle) == 0    ? g_metalfx_text
+                        : std::strcmp(id, kXInputPreset) == 0 ? pad_name_text()
+                                                              : 0;
+        for (const auto& [own, guest] : g_distance_texts)
+            if (own == id) text = guest;
         if (text) {
             c->eax = text;
             c->esp += 8;

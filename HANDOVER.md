@@ -105,6 +105,58 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   the fix and with 12,000 changes during a walk. Not run on a Mac yet.
   Four new functions in `hooks.txt`: **lift again before building**. CMake says so now when
   the lifted code lacks a hook (`recomp lift` lists them in `funcs.h`).
+- Graphics options SHADOW DISTANCE and GROUND COVER DISTANCE, 1x (vanilla) to 16x (user
+  report: shadows and grass appear right in front of the car on any setting; steps and place
+  at the end of the list as the user asked). No setting of the original covers them
+  (`shims/misc/draw_distance.cpp`, all through vtable slots, no new lift):
+  - Shadows: the far one of the sun's two maps ends at 80 m and fades from 27 m on, with the
+    game's own fade (80% of the range) at every step. The map grows with them, up to 16384
+    (512 MB, its depth has 16 bits), 8192 with DX9, where both maps and a colour texture have one size, and 4096 on
+    phones and Switch. The limits for how far, small and many the objects in it are go up too.
+  - The sun's camera stands 400 m from the middle of the map (view +0x24, for the chase view
+    the global 0x01515AA0). With a longer range what is nearer to the sun fell behind it: the
+    user saw whole stretches without shadows at 16x. It now moves back with the range.
+  - Both maps are drawn from that distance. The near one (14 m, 2048) lost depth precision by
+    it: jagged shadows of cars on themselves, worse with every step (user report; headlights,
+    roll bars in the cockpit). `restore_near_depth` takes the additional metres out of its
+    matrix again. The far map can't have more than 16 bits: the game's 24-bit format is not
+    readable in its DX11 code.
+  - Most far shadows of the track itself are baked in and don't change with the setting.
+  - Grass: range in `ground_cover.xml` of the track, 100-250 m. Three limits had to go too,
+    or 2x and 16x end at the same place, without a fade (user report):
+    - the main camera's list, 10000 pieces from 300 zones, nearest first; now 50000 from 1000.
+      Made once as the game starts.
+    - the index list for the quads, 16 bits for 10922 pieces; the game's own resize method
+      makes it 32 bits wide.
+    - 300 new pieces a frame: after a turn at 16x up to 139 zones were missing, about a second
+      in all. Now 600,000 a second, nearest first.
+    Where a view has more than 50000 pieces, the range shrinks to what fits, so that the grass
+    still fades. The pool has 64000 pieces for all views (16 bits). When it is nearly full the
+    game clears it every frame (up to 15 ms), hence 50000.
+  - The rear-view mirror keeps the game's range for grass, as its list (2000 pieces) is short.
+  - With DX9 the longer list costs 0.4 ms a frame even at 1x, as the bridge copies the whole
+    buffer, so a game that starts at 1x keeps the short one.
+  - Modelled plants: 45 m on every track, fading from 25 m on. From the next track on, like
+    the grass.
+  - Menu: `patch_distance_rows` adds the rows to both graphics screens of `states.bin`
+    (motorhome, pause), `shims/frontend/distance_rows.cpp` their settings. They are saved as
+    `<shadow_distance level>` and `<groundcover_distance level>` (0 to 4) in the game's own
+    file. The menus take 29 rows; more were not tried.
+  - Checked on Windows: both menus, live change in a race, night, replays, cockpit, DX9, and
+    the rows with the MetalFX row forced on. Shadows at 16x against 1x at 132 places in
+    Croatia, Morocco, Malaysia and Utah: no stretch without shadows left. Grass on nine more
+    tracks at 16x. Croatia on an RTX 3090 Ti at 3840x2160 8x MSAA, both rows at the same step:
+    2.2 ms at 1x, 2.4 at 2x, 2.6 at 4x, 3.0 at 8x and 16x. Filling the grass list takes 0.1-0.2
+    ms, at most 4 ms in one frame while racing.
+    Not run: other platforms; the 16384 map may cost more on a Mac.
+  - Open: one test run at 4x (four tracks in a row) ended with an access violation at 482 s,
+    about when the fourth track loads. Another copy had used the same data folder meanwhile,
+    and the report was lost. It did not come back in five runs, three of 590 s at 4x and two
+    of 420 s at 16x, with 13 changes of track, LA to Shibuya four times, nor in three more
+    of 420 s after the changes to grass and shadows (4x, 16x, DX9 at 16x).
+  - Seen on the way, also at 1x: on `malaysia_rally` the game never draws the track's 18,898
+    modelled plants, its list of visible plant blocks stays empty. Croatia, China, Morocco
+    and Utah draw theirs. Not compared with the original.
 - The motorhome's "LIVE [Home]" prompt is gone on all platforms (user request; there is no
   overlay to open): `shims/frontend/live_prompt.cpp`, through two vtable slots, so no new
   lift. Checked on Windows (D3D11): motorhome, tour map and back twice, no trace of it.
