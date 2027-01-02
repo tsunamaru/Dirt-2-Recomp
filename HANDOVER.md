@@ -148,7 +148,10 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
     tracks at 16x. Croatia on an RTX 3090 Ti at 3840x2160 8x MSAA, both rows at the same step:
     2.2 ms at 1x, 2.4 at 2x, 2.6 at 4x, 3.0 at 8x and 16x. Filling the grass list takes 0.1-0.2
     ms, at most 4 ms in one frame while racing.
-    Not run: other platforms; the 16384 map may cost more on a Mac.
+    On a Mac (user): no visual glitches; 2x costs next to nothing, 16x about 10% of the frame
+    rate, with noticeable slowdowns in sharp U-turns. Not measured there. Likely the grass that
+    is built after a turn (`kItemsPerSecond`, up to a quarter of the frame time).
+    Not run: iOS, Android, Switch.
   - Open: one test run at 4x (four tracks in a row) ended with an access violation at 482 s,
     about when the fourth track loads. Another copy had used the same data folder meanwhile,
     and the report was lost. It did not come back in five runs, three of 590 s at 4x and two
