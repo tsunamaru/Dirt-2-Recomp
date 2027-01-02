@@ -185,6 +185,8 @@ Window create_window(int width, int height, const char* title) {
 #endif
 #elif defined(SDL_PLATFORM_WINDOWS)
         const SDL_WindowFlags api = 0;  // Direct3D presents to the HWND
+#elif defined(SDL_PLATFORM_LINUX)
+        const SDL_WindowFlags api = SDL_WINDOW_VULKAN;  // DXVK runs both renderers
 #else
         const SDL_WindowFlags api = renderer() == Renderer::DX11 ? SDL_WINDOW_METAL : SDL_WINDOW_VULKAN;
 #endif
@@ -825,12 +827,12 @@ int main(int argc, char** argv) {
             }
         }
 #else
-    // macOS (the .app) and Windows without --game: "Dirt 2" next to the app, the
+    // macOS (the .app), Windows and Linux without --game: "Dirt 2" next to the app, the
     // folder chosen last time, or a folder picker; the choice is remembered.
     if (dir.empty()) {
         namespace fs = std::filesystem;
         std::error_code ec;
-#if defined(SDL_PLATFORM_WINDOWS)
+#if defined(SDL_PLATFORM_WINDOWS) || defined(SDL_PLATFORM_LINUX)
         const std::string data_dir = vfs::data_dir();
 #else
         const char* chosen = std::getenv("DIRT2_DATA_DIR");
@@ -890,7 +892,7 @@ int main(int argc, char** argv) {
 #endif
     std::string data;
     {
-#if defined(SDL_PLATFORM_WINDOWS)
+#if defined(SDL_PLATFORM_WINDOWS) || defined(SDL_PLATFORM_LINUX)
         data = vfs::data_dir();
 #else
         if (const char* e = std::getenv("DIRT2_DATA_DIR")) data = e;

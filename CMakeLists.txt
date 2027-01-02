@@ -60,7 +60,8 @@ endif()
 # same way on every platform (tools/scripts/build_deps.sh, build_graphics.sh).
 # Each platform's inputs live in build/<component>/<platform>:
 # macos, iphoneos, iphonesimulator, switch. Nothing is taken from the host system
-# (on Switch, devkitPro's libnx and portlibs are the platform SDK).
+# (on Switch, devkitPro's libnx and portlibs are the platform SDK; on Linux, SDL3 and
+# OpenAL load the system's window and sound libraries at run time).
 if(NINTENDO_SWITCH)
   set(DIRT2_SWITCH ON)
   option(DIRT2_SWITCH_RELEASE "Build a performance NRO without development tooling" OFF)
@@ -95,8 +96,11 @@ elseif(APPLE)
 elseif(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(DIRT2_WINDOWS ON)
   set(DIRT2_PLATFORM windows-x64)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  set(DIRT2_LINUX ON)
+  set(DIRT2_PLATFORM linux-x64)
 else()
-  message(FATAL_ERROR "Unsupported platform: Apple (macOS, iOS), Android ARM64, Nintendo Switch and Windows x86_64 are wired up")
+  message(FATAL_ERROR "Unsupported platform: Apple (macOS, iOS), Android ARM64, Nintendo Switch, Windows x86_64 and Linux x86_64 are wired up")
 endif()
 if(DIRT2_SWITCH)
   option(DIRT2_SWITCH_DXVK "Primary Switch D3D11/DXVK renderer on native NVK (OFF: D3D9/deko3d fallback)" ON)
@@ -181,6 +185,21 @@ elseif(DIRT2_ANDROID)
     IMPORTED_LOCATION "${CMAKE_SOURCE_DIR}/build/dxvk/android-arm64/libdxvk_android.a"
     INTERFACE_INCLUDE_DIRECTORIES "${DIRT2_DXVK_DIR}/include/native/directx;${DIRT2_DXVK_DIR}/include/native/windows"
     INTERFACE_LINK_LIBRARIES "vulkan;dl;log")
+  set(DIRT2_HAVE_DXVK_D3D11 ON)
+  set(DIRT2_HAVE_DXMT OFF)
+elseif(DIRT2_LINUX)
+  # DXVK's d3d9 and d3d11 in one static archive (build_graphics.sh linux-x64). It loads
+  # the system's Vulkan loader at run time and calls the SDL3 linked here.
+  set(DIRT2_DXVK_DIR "${CMAKE_SOURCE_DIR}/build/src/dxvk-linux")
+  set(_dxvk_archive "${CMAKE_SOURCE_DIR}/build/dxvk/linux-x64/libdxvk_linux.a")
+  if(NOT EXISTS "${_dxvk_archive}")
+    message(FATAL_ERROR "${_dxvk_archive} not found: run tools/scripts/build_graphics.sh linux-x64")
+  endif()
+  add_library(dxvk_d3d9 STATIC IMPORTED)
+  set_target_properties(dxvk_d3d9 PROPERTIES
+    IMPORTED_LOCATION "${_dxvk_archive}"
+    INTERFACE_INCLUDE_DIRECTORIES "${DIRT2_DXVK_DIR}/include/native/directx;${DIRT2_DXVK_DIR}/include/native/windows"
+    INTERFACE_LINK_LIBRARIES "SDL3::SDL3;Threads::Threads;${CMAKE_DL_LIBS}")
   set(DIRT2_HAVE_DXVK_D3D11 ON)
   set(DIRT2_HAVE_DXMT OFF)
 elseif(DIRT2_WINDOWS)
@@ -351,6 +370,8 @@ elseif(EXISTS "${DIRT2_GENERATED_DIR}/sources.txt")
     include(platform/android/android.cmake)
   elseif(DIRT2_WINDOWS)
     include(platform/windows/windows.cmake)
+  elseif(DIRT2_LINUX)
+    include(platform/linux/linux.cmake)
   else()
   if(DIRT2_IOS)
     # App bundle; signing with entitlements is done by tools/scripts/package_ios.sh.

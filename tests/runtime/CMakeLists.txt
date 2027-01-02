@@ -90,3 +90,16 @@ add_test(NAME runtime_profile_buffer COMMAND runtime_profile_buffer)
 set_tests_properties(runtime_profile_buffer PROPERTIES TIMEOUT 15)
 add_test(NAME runtime_switch_registers COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/test_switch_registers.py ${CMAKE_C_COMPILER} "${CMAKE_OSX_SYSROOT}")
+
+if(UNIX)
+  add_executable(runtime_guest_memory test_guest_memory.cpp ${CMAKE_SOURCE_DIR}/runtime/src/memory.cpp)
+  target_include_directories(runtime_guest_memory PRIVATE ${CMAKE_SOURCE_DIR}/runtime/include)
+  target_link_libraries(runtime_guest_memory PRIVATE Threads::Threads)
+  add_test(NAME runtime_guest_memory COMMAND runtime_guest_memory)
+  # LAN play: copies of the game finding and talking to each other (on Windows in tests/windows).
+  add_executable(lan_link ../xlive/test_lan_link.cpp ${CMAKE_SOURCE_DIR}/shims/xlive/lan_link.cpp)
+  target_include_directories(lan_link PRIVATE ${CMAKE_SOURCE_DIR})
+  target_link_libraries(lan_link PRIVATE Threads::Threads)
+  add_test(NAME lan_link COMMAND lan_link)
+  set_tests_properties(lan_link PROPERTIES TIMEOUT 60 RUN_SERIAL ON)
+endif()

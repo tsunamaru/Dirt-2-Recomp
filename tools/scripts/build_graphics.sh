@@ -6,12 +6,34 @@
 #                                 with DXVK's internal libraries merged in
 # Platforms: macos, iphoneos, iphonesimulator. Each has its own output and work
 # folders, so several can build at the same time.
+# linux-x64 has no MoltenVK: DXVK's d3d9 and d3d11, from build/src/dxvk-linux, go into
+# build/dxvk/linux-x64/libdxvk_linux.a and use the system's Vulkan loader at run time.
 # Needs build_deps.sh first: DXVK compiles against SDL3's headers from build/deps.
 # Usage: build_graphics.sh [platform ...]   (default: macos)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 MIN_IOS=16.0
+
+build_linux() {
+    local bld=$ROOT/build/dxvk/linux-x64
+    export CC=${CC:-clang} CXX=${CXX:-clang++}
+    export PKG_CONFIG_PATH=$ROOT/build/deps/linux-x64/lib/pkgconfig
+    tools/scripts/prepare_sources.sh --dxvk-linux
+    [ -f "$bld/build.ninja" ] || (cd build/src/dxvk-linux && meson setup "$bld" --buildtype=release -Db_staticpic=true \
+        -Denable_d3d9=true -Denable_dxgi=true -Denable_d3d11=true -Denable_d3d10=false -Denable_d3d8=false \
+        -Dnative_sdl3=enabled -Dnative_sdl2=disabled -Dnative_glfw=disabled)
+    ninja -C "$bld" ${DIRT2_BUILD_JOBS:+-j"$DIRT2_BUILD_JOBS"}
+    # One archive, from the objects: meson's own archives are thin and only point at them.
+    rm -f "$bld/libdxvk_linux.a"
+    (cd "$bld" && find . -name '*.o' | LC_ALL=C sort | xargs ar qcS libdxvk_linux.a && ranlib libdxvk_linux.a)
+    echo "DXVK (linux-x64): $bld/libdxvk_linux.a"
+}
+
+if [ "$*" = linux-x64 ]; then
+    build_linux
+    exit 0
+fi
 
 tools/scripts/prepare_sources.sh
 

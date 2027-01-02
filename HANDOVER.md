@@ -1,3 +1,34 @@
+## Linux x86_64 port: playable through DXVK (2027-01-02)
+
+Clang 19 or later (`linux-x64` preset). Build, run, tests and differences: docs/LINUX.md.
+
+- D3D11 (default) and D3D9 both through DXVK on the system's Vulkan driver, linked statically
+  from a copy of its own (`build/src/dxvk-linux`, `third_party/patches/dxvk-linux`).
+  `prepare_sources.sh` takes several patch sets for it; what it prepares for the other
+  platforms is the same as before (compared).
+- Lifted code runs as on Windows x86_64: `preserve_none`, the target table, SSE intrinsics
+  (`RECOMP_X64_DESKTOP`). For its offsets `mem_init` now keeps 64 KB on both sides of the guest
+  window inaccessible on every x86-64 POSIX host; without that a stray access could reach the
+  host's own memory (`runtime_guest_memory`).
+- Host: `platform/linux/services.cpp`. Names are typed into `kdialog` or `zenity`, the game
+  folder is chosen in the desktop's dialog. Data is in `~/.local/share/Dirt2Recomp`.
+- Checked on Debian 13, KDE's Wayland session, RTX 3090 Ti (driver 550.163), i7-12700K: all
+  tests; title, new profile, save, and a second start from that save up to the career's intro
+  video; first start without `--game`; fullscreen and a window; the benchmark race of
+  8 cars in Battersea to its end, in a window at 1920x1080 2x MSAA with the settings the game
+  picks itself: D3D11 284 fps on average and 220 at least, D3D9 215 and 177 (the game's own
+  results). Not comparable with the Windows numbers below, which are for 3840x2160 4x MSAA.
+- NVIDIA's driver crashes as DXVK sets up the swap chain on SDL's windowless (`offscreen`)
+  driver, with both renderers; in a window it does not. llvmpipe works without a window.
+- All of that ran on X11 through XWayland, which SDL3 picks because KWin 6.3 has no `fifo-v1`
+  (docs/LINUX.md). On Wayland itself (`SDL_VIDEO_DRIVER=wayland`) only the title screen was
+  run: D3D11 and D3D9 in a window, D3D11 in fullscreen.
+- User play test: the intro race and a few others with the keyboard, sound, and the desktop's
+  name and folder dialogs are all fine.
+- Not checked: a controller, a race on Wayland itself, AMD and Intel drivers, LAN play between
+  computers (`lan_link` passes), Clang older than 22. The other platforms have not been built
+  since; the user will do Windows. No window icon, no package, no CI job yet.
+
 ## Windows x86_64 port: playable on the system's Direct3D (2026-12-28)
 
 LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,

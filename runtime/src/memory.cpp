@@ -1,6 +1,7 @@
 // Guest address space: 4 GB of host address space at recomp_mem.
 //   POSIX: one demand-zero mapping. Pages only cost memory once touched, so
-//   VirtualAlloc "commit" is bookkeeping plus zeroing on reuse.
+//   VirtualAlloc "commit" is bookkeeping plus zeroing on reuse. On x86-64 the window
+//   has inaccessible guards on both sides, as on Windows.
 //   Horizon (Switch): no demand paging, so the window is an address-space
 //   reservation and committed ranges get memory mapped in, in 64 KB chunks:
 //   heap memory aliased as code memory (svcMapProcessCodeMemory) and mapped
@@ -302,13 +303,19 @@ bool mem_init() {
     }
     recomp_mem = static_cast<uint8_t*>(m) + kGranularity;  // its low 64 KB are never committed either
 #else
-    void* m = mmap(nullptr, kSpace, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+#if defined(__x86_64__)
+    constexpr size_t kGuard = kGranularity;  // for the offsets lifted code adds without wrapping (RECOMP_EA)
+#else
+    constexpr size_t kGuard = 0;
+#endif
+    void* m = mmap(nullptr, kSpace + 2 * kGuard, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) {
         log("mem_init: cannot reserve 4 GB of address space (errno %d)", errno);
         return false;
     }
-    recomp_mem = static_cast<uint8_t*>(m);
-    mprotect(recomp_mem, 0x10000, PROT_NONE);
+    recomp_mem = static_cast<uint8_t*>(m) + kGuard;
+    mprotect(m, kGuard + 0x10000, PROT_NONE);
+    if (kGuard) mprotect(recomp_mem + kSpace, kGuard, PROT_NONE);
 #endif
     return true;
 }

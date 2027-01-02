@@ -59,11 +59,17 @@ typedef struct X86 {
     void* host;        /* runtime thread data */
 } X86;
 
+/* The x86-64 desktop hosts: Windows and Linux, both built with Clang. */
+#if defined(__x86_64__) && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#define RECOMP_X64_DESKTOP 1
+#endif
+
 /* Calling convention of lifted functions, import shims and thunks. A lifted
  * function writes every register back to the context before it calls another, so
  * there is nothing for the callee to preserve: with Win64's convention each one
- * would save ten XMM and eight general registers for nobody. */
-#if defined(_WIN32) && defined(__x86_64__)
+ * would save ten XMM and eight general registers for nobody (six general ones with
+ * Linux's). */
+#if defined(RECOMP_X64_DESKTOP)
 #define RECOMP_FN __attribute__((preserve_none))
 #else
 #define RECOMP_FN
@@ -72,7 +78,7 @@ typedef void (RECOMP_FN* recomp_fn)(X86*);
 
 /* Guest addresses in lifted code. A 64-bit x86 host adds a register's small
  * offset in the addressing mode, without wrapping at 4 GB: that differs only for
- * addresses that are invalid in the guest, and on Windows mem_init keeps both
+ * addresses that are invalid in the guest, and on such a host mem_init keeps both
  * sides of the window inaccessible. The stack pointer local is wide for the same
  * reason. */
 #if defined(RECOMP_GENERATED) && defined(__x86_64__) && !defined(RECOMP_PORTABLE)
@@ -283,7 +289,7 @@ static inline uint32_t pop32(X86* c) { uint32_t v = rd32(c->esp); c->esp += 4; r
 
 /* Runtime services used by generated code. */
 void RECOMP_FN recomp_call(X86* c, uint32_t target);  /* indirect call/jump through the dispatch table */
-#if defined(RECOMP_HOT) && defined(RECOMP_X86_HOST) && defined(_WIN32)
+#if defined(RECOMP_HOT) && defined(RECOMP_X86_HOST) && defined(RECOMP_X64_DESKTOP)
 /* Hot functions look up targets in the image themselves (one table entry per 16
  * bytes; holes hold recomp_call), so each call site is predicted on its own.
  * Rotating puts the low bits of an unaligned target out of range. */

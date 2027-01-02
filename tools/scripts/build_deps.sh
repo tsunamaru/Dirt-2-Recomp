@@ -4,6 +4,8 @@
 # switch (Nintendo Switch homebrew: devkitA64 + libnx, DEVKITPRO, default /opt/devkitpro).
 # windows-x64 is the exception to arm64: run it in Git Bash, with GNU make and the
 # compilers platform/windows/toolchain.cmake finds (docs/WINDOWS.md).
+# linux-x64 is x86_64 too, built with Clang (CC, CXX). The system provides the headers of
+# its window and sound systems (docs/LINUX.md), whose libraries SDL3 and OpenAL load at run time.
 #   SDL3, OpenAL Soft, libogg, libvorbis, and FFmpeg cut down to Bink.
 # On switch SDL3 is built from a copy with third_party/patches/sdl3 applied (the
 # devkitPro SDL3 Switch port, see third_party/patches/README.md).
@@ -55,7 +57,7 @@ for SDK in $SDKS; do
     mkdir -p "$PREFIX" "$BLD"
     SDL_SRC=$SRC/SDL3-$SDL_VER
     OPENAL_ARGS=()
-    SWITCH_SDL_ARGS=()
+    SDL_ARGS=()
     case $SDK in
         macos) TRIPLE=arm64-apple-macos$MIN_MACOS XSDK=macosx
             PLATFORM_ARGS=(-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS) ;;
@@ -67,11 +69,11 @@ for SDK in $SDKS; do
             export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
             PLATFORM_TOOLCHAIN="$DEVKITPRO/cmake/Switch.cmake"
             NX_ROOT="$DEVKITPRO/libnx"
-            SWITCH_SDL_ARGS=()
+            SDL_ARGS=()
             if [ "$SDK" = switch2 ]; then
                 PLATFORM_TOOLCHAIN="$DEVKITPRO/libounce/cmake/Switch2.cmake"
                 NX_ROOT="$DEVKITPRO/libounce"
-                SWITCH_SDL_ARGS=(-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DSDL_VULKAN=ON -DSDL_OPENGL=OFF -DSDL_OPENGLES=OFF -DSDL_RENDER_GPU=OFF -DSDL_GPU=OFF)
+                SDL_ARGS=(-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DSDL_VULKAN=ON -DSDL_OPENGL=OFF -DSDL_OPENGLES=OFF -DSDL_RENDER_GPU=OFF -DSDL_GPU=OFF)
             fi
             [ -f "$PLATFORM_TOOLCHAIN" ] || { echo "devkitPro with libnx not found in $DEVKITPRO" >&2; exit 1; }
             PLATFORM_ARGS=(-DCMAKE_TOOLCHAIN_FILE="$PLATFORM_TOOLCHAIN")
@@ -82,6 +84,19 @@ for SDK in $SDKS; do
         windows-x64) XSDK=
             PLATFORM_ARGS=(-DCMAKE_TOOLCHAIN_FILE="$ROOT/platform/windows/toolchain.cmake")
             OPENAL_ARGS=(-DALSOFT_ENABLE_MODULES=OFF) ;;
+        linux-x64) XSDK=
+            export CC=${CC:-clang} CXX=${CXX:-clang++}
+            # SDL and OpenAL leave out what they do not find: check first.
+            missing=
+            for pc in x11 xext xrandr xcursor xi xscrnsaver wayland-client xkbcommon egl libdecor-0 dbus-1 libudev \
+                    alsa libpulse libpipewire-0.3; do
+                pkg-config --exists "$pc" || missing+=" $pc"
+            done
+            [ -z "$missing" ] || { echo "development packages missing for:$missing (docs/LINUX.md lists them)" >&2; exit 1; }
+            PLATFORM_ARGS=(-DCMAKE_POSITION_INDEPENDENT_CODE=ON)
+            SDL_ARGS=(-DSDL_X11_XTEST=OFF)  # SDL has its only use of it disabled
+            OPENAL_ARGS=(-DALSOFT_ENABLE_MODULES=OFF -DALSOFT_REQUIRE_PIPEWIRE=ON -DALSOFT_REQUIRE_PULSEAUDIO=ON
+                -DALSOFT_REQUIRE_ALSA=ON) ;;
         *) echo "unknown platform $SDK" >&2; exit 1 ;;
     esac
     if [ -n "$XSDK" ]; then
@@ -92,6 +107,8 @@ for SDK in $SDKS; do
         export PKG_CONFIG_LIBDIR=$PREFIX/lib/pkgconfig PKG_CONFIG_PATH=
     elif [ "$SDK" = windows-x64 ]; then
         export PKG_CONFIG_LIBDIR=$PREFIX/lib/pkgconfig PKG_CONFIG_PATH=
+    elif [ "$SDK" = linux-x64 ]; then
+        export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig  # before the system's own
     else
         # libnx's portlibs (EGL, Mesa's GL, zlib) are the platform's SDK here.
         if [ "$SDK" = switch2 ]; then
@@ -123,7 +140,7 @@ for SDK in $SDKS; do
         touch "$BLD/$name.done"
     }
 
-    cmake_lib sdl3 "$SDL_SRC" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF ${SWITCH_SDL_ARGS[@]+"${SWITCH_SDL_ARGS[@]}"}
+    cmake_lib sdl3 "$SDL_SRC" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF ${SDL_ARGS[@]+"${SDL_ARGS[@]}"}
     cmake_lib openal "$SRC/openal-soft-$OPENAL_VER" -DLIBTYPE=STATIC -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF \
         -DALSOFT_TESTS=OFF -DALSOFT_INSTALL_EXAMPLES=OFF -DALSOFT_INSTALL_UTILS=OFF \
         -DHAVE_WFUNCTION_EFFECTS=OFF `# new clang flags coreaudio.cpp, and OpenAL makes it an error` \
@@ -150,6 +167,9 @@ for SDK in $SDKS; do
             FF_TARGET=(--target-os=mingw32 --cc="$FF_CC" --ar=llvm-ar --ranlib=llvm-ranlib --nm=llvm-nm
                 --extra-ldflags="-fuse-ld=lld -static" --host-cc="$FF_CC" --host-ldflags="-fuse-ld=lld -static"
                 --disable-x86asm)
+        elif [ "$SDK" = linux-x64 ]; then
+            FF_ARCH=x86_64
+            FF_TARGET=(--target-os=linux --cc="$CC" --disable-x86asm)  # as on Windows
         elif [ -n "$XSDK" ]; then
             FF_TARGET=(--target-os=darwin --cc="xcrun --sdk $XSDK clang" --sysroot="$SYSROOT"
                 --extra-cflags="-target $TRIPLE" --extra-ldflags="-target $TRIPLE")

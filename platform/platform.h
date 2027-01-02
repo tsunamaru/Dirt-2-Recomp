@@ -24,8 +24,9 @@ void drawable_size(Window w, int* width, int* height);
 void set_fullscreen(Window w, bool fullscreen);
 
 // Which of the game's renderers runs: DX9 (DXVK on MoltenVK) or DX11 (DXMT on
-// Metal); on Windows, the system's own D3D9 or D3D11. DIRT2_RENDERER=dx9|dx11.
-// DX11 by default on macOS and iOS when DXMT is built, and on Windows
+// Metal); on Windows, the system's own D3D9 or D3D11; on Linux, DXVK for both.
+// DIRT2_RENDERER=dx9|dx11.
+// DX11 by default on macOS and iOS when DXMT is built, and on Windows and Linux
 // (DIRT2_DEFAULT_DX11), DX9 otherwise.
 enum class Renderer { DX9, DX11 };
 Renderer renderer();
@@ -81,7 +82,7 @@ void set_metalfx_enabled(bool on);
 // Pro. The other platforms' DX11 needs hardware tessellation to start at all.
 bool hardware_tessellation();
 
-// macOS and Windows: a native folder picker (main thread, before the game
+// macOS, Windows and Linux: a native folder picker (main thread, before the game
 // starts); false when cancelled, or on iOS.
 bool choose_folder(const std::string& title, std::string& path);
 

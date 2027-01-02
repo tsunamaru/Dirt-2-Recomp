@@ -63,7 +63,7 @@ namespace shim::d3d11 { void preload_switch_shaders(ID3D11Device*, IDXGISwapChai
 #endif
 // The renderers that report the display's real modes: the game is offered
 // platform::display_modes() (its render scales) instead, on a window we size.
-#if (defined(DIRT2_D3D11_DXVK) && (defined(__SWITCH__) || defined(__ANDROID__))) || defined(_WIN32)
+#if defined(DIRT2_D3D11_DXVK) || defined(_WIN32)
 #define DIRT2_D3D11_RENDER_MODES
 #endif
 

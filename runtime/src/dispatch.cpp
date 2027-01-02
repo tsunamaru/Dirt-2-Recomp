@@ -13,7 +13,7 @@
 #include "recomp/seh.h"
 
 // Index the whole image by address instead of caching lookups per thread.
-#if defined(__SWITCH2__) || defined(_WIN32) || defined(DIRT2_TEST_DIRECT_THUNKS)
+#if defined(__SWITCH2__) || defined(RECOMP_X64_DESKTOP) || defined(DIRT2_TEST_DIRECT_THUNKS)
 #define DIRECT_TARGETS 1
 #else
 #define DIRECT_TARGETS 0

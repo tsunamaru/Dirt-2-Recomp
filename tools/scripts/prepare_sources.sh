@@ -2,6 +2,7 @@
 # Prepares patched copies of the third-party sources in build/src, leaving the
 # submodules exactly as upstream:
 #   build/src/dxvk                       third_party/dxvk + patches/dxvk
+#   build/src/dxvk-linux                 the same + patches/dxvk-linux (--dxvk-linux only)
 #   build/src/MoltenVK                   third_party/MoltenVK + patches/MoltenVK
 #   build/src/MoltenVK/External/<name>   MoltenVK's fetched dependencies + patches/<name>
 #   build/src/dxmt                       third_party/dxmt + patches/dxmt
@@ -43,34 +44,38 @@ guard_clean() {
     fi
 }
 
-# commit_and_patch <dir> <patch set> <upstream label>: records the copy as the
-# upstream commit, applies the patch set and records that too.
+# commit_and_patch <dir> <patch sets> <upstream label>: records the copy as the
+# upstream commit, applies the patch sets (names separated by spaces) and records that too.
 commit_and_patch() {
-    local dir=$1 set=$2 label=$3
+    local dir=$1 sets=$2 label=$3 set p
     (cd "$dir" && git init -q && git add -A -f && git -c user.name=prepare -c user.email=prepare@local \
         commit -q -m "upstream $label" && git tag -f upstream > /dev/null)
     # One commit per patch, so a later patch can be regenerated against the
     # ones before it: git diff <its parent commit>.
-    for p in "$ROOT/third_party/patches/$set"/*.patch; do
-        [ -f "$p" ] || continue
-        python3 "$ROOT/tools/scripts/apply_source_patch.py" "$dir" "$p" || { echo "error: $(basename "$p") does not apply to $set $label" >&2; exit 1; }
-        (cd "$dir" && git add -A -f && git -c user.name=prepare -c user.email=prepare@local commit -q --allow-empty \
-            -m "$(basename "$p")")
+    for set in $sets; do
+        for p in "$ROOT/third_party/patches/$set"/*.patch; do
+            [ -f "$p" ] || continue
+            python3 "$ROOT/tools/scripts/apply_source_patch.py" "$dir" "$p" || { echo "error: $(basename "$p") does not apply to $set $label" >&2; exit 1; }
+            (cd "$dir" && git add -A -f && git -c user.name=prepare -c user.email=prepare@local commit -q --allow-empty \
+                -m "$(basename "$p")")
+        done
     done
     git -C "$dir" tag -f patched > /dev/null
 }
 
 # ---- DXVK (with its nested submodules: headers, dxbc-spirv, libdisplay-info) ----
+# prepare_dxvk <copy> <patch sets>
 prepare_dxvk() {
-    local dst=$SRC/dxvk sha
+    local dst=$SRC/$1 sets=$2 sha stamp set
     sha=$(git -C third_party/dxvk rev-parse HEAD)
-    local stamp="$sha $(patches_hash dxvk)"
+    stamp=$sha
+    for set in $sets; do stamp+=" $(patches_hash "$set")"; done
     [ -f "$dst/.dirt2-stamp" ] && [ "$(cat "$dst/.dirt2-stamp")" = "$stamp" ] && return
     guard_clean "$dst"
-    echo "== preparing build/src/dxvk ($sha)"
+    echo "== preparing build/src/$1 ($sha)"
     rm -rf "$dst"
     export_tree third_party/dxvk "$dst"
-    commit_and_patch "$dst" dxvk "$sha"
+    commit_and_patch "$dst" "$sets" "$sha"
     echo "$stamp" > "$dst/.dirt2-stamp"
 }
 
@@ -127,7 +132,12 @@ prepare_moltenvk() {
     echo "$stamp" > "$dst/.dirt2-stamp"
 }
 
-prepare_dxvk
+# Linux links D3D9 and D3D11 statically, from a copy of its own.
+if [ "${1:-}" = "--dxvk-linux" ]; then
+    prepare_dxvk dxvk-linux "dxvk dxvk-linux"
+    exit 0
+fi
+prepare_dxvk dxvk dxvk
 # Native Android needs DXVK, without preparing Apple-only graphics libraries.
 if [ "${1:-}" = "--dxvk-only" ]; then exit 0; fi
 prepare_moltenvk

@@ -68,6 +68,10 @@ std::string default_data_dir() {
     if (const char* e = std::getenv("DIRT2_DATA_DIR")) return shim::host_slashes(e);
 #if defined(_WIN32)
     if (const char* l = std::getenv("LOCALAPPDATA")) return shim::host_slashes(l) + "/Dirt2Recomp";
+#elif defined(__linux__) && !defined(__ANDROID__)
+    // XDG base directories; a relative XDG_DATA_HOME is to be ignored.
+    if (const char* x = std::getenv("XDG_DATA_HOME"); x && x[0] == '/') return std::string(x) + "/Dirt2Recomp";
+    if (const char* h = std::getenv("HOME")) return std::string(h) + "/.local/share/Dirt2Recomp";
 #endif
     if (const char* h = std::getenv("HOME")) return std::string(h) + "/Library/Application Support/Dirt2Recomp";
     return "./dirt2_data";

@@ -87,8 +87,15 @@
     {
       "name": "linux-x64",
       "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
       }
     },
     {
@@ -177,6 +184,10 @@
     {
       "name": "windows-x64",
       "configurePreset": "windows-x64"
+    },
+    {
+      "name": "linux-x64",
+      "configurePreset": "linux-x64"
     },
     {
       "name": "switch2",
