@@ -145,7 +145,7 @@ A macOS build shows keyboard icons while no controller is connected. If you conn
 
 ### Shadow, ground cover and LOD distance
 
-**Options → Graphics**, in the motorhome and in the pause menu, ends with three rows the original doesn't have. They multiply the game's own distances, beyond what its Ultra preset offers.
+**Options → Graphics**, in the motorhome and in the pause menu, has three rows the original doesn't have, under **Render options**. They multiply the game's own distances, beyond what its Ultra preset offers.
 
 | | 1x (vanilla) | 2x | 4x | 8x | 16x |
 |---|---|---|---|---|---|

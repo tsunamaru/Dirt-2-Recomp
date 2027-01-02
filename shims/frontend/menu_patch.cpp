@@ -26,9 +26,9 @@
 // loses the option, and the ultra detail preset and saved settings get high instead.
 //
 // SHADOW DISTANCE, GROUND COVER DISTANCE and LOD DISTANCE: three rows more, after the
-// other settings (distance_rows.h). system/states.bin gets the rows,
-// hardware_settings_options.xml their options, and the first-run and saved settings the
-// default.
+// other settings and under a heading of their own (distance_rows.h). system/states.bin
+// gets the rows, hardware_settings_options.xml their options, and the first-run and saved
+// settings the default.
 //
 // PlayStation button icons: a build with the player's own PS3 disc copy
 // (DIRT2_PS3_DIR) has playstation_buttons.bin next to the executable, written by
@@ -69,8 +69,13 @@ constexpr uint32_t kTag = 0x72522200;
 constexpr const char* kMetalFxTitle = "lng_metalfx_combo_title";
 constexpr const char* kMetalFxText = "METALFX";  // the menu's titles are capitals
 constexpr const char* kXInputPreset = "lng_controls_preset_xinput";  // "Xbox 360 Controller"
+// The heading of the distance rows, a copy of "Detail" (item_7).
+constexpr const char* kHeadingModel = "item_7";
+constexpr const char* kHeadingItem = "item_30";
+constexpr const char* kHeadingTitle = "lng_render_options_subheader";
+constexpr const char* kHeadingText = "RENDER OPTIONS";
 uint32_t g_metalfx_text = 0;  // guest copy of kMetalFxText once the row is installed
-std::vector<std::pair<std::string, uint32_t>> g_distance_texts;  // ids and guest texts of the distance rows
+std::vector<std::pair<std::string, uint32_t>> g_distance_texts;  // ids and guest texts of the rows and their heading
 
 std::string read_file(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -253,29 +258,46 @@ bool patch_states(const std::string& in, const std::string& out) {
     return false;
 }
 
-// Adds the distance rows to one of the two graphics menus (motorhome, pause). Its list of rows moves to the
-// end of the file with the new ones in it, and every row gets its slot number again.
+// A copy of an item of a menu, right behind another one and for now with the same slot.
+// The menu's list of items moves to the end of the file with it. -1 if something is missing.
+long add_item(States& s, size_t generic, const char* model, const char* after, const char* id, const char* title) {
+    std::vector<uint32_t> list = s.children(generic);
+    auto find = [&](const char* wanted) {
+        return std::find_if(list.begin(), list.end(), [&](uint32_t item) {
+            const long a = s.attr(item, "id");
+            return a >= 0 && s.strings[s.attrs[a]] == wanted;
+        });
+    };
+    const auto from = find(model), behind = find(after);
+    if (from == list.end() || behind == list.end()) return -1;
+    const long slot = s.attr(*behind, "glyph");
+    if (slot < 0) return -1;
+    const std::string glyph = s.strings[s.attrs[slot]];
+    const auto place = uint32_t(behind - list.begin()) + 1;
+    const uint32_t original = *from;
+    list.insert(behind + 1, original);
+    s.nodes[6 * generic + 5] = s.copy_nodes(list);
+    s.nodes[6 * generic + 4] += 1;
+    const uint32_t added = s.nodes[6 * generic + 5] + place;
+    s.nodes[6 * added + 5] = s.copy_nodes(s.children(added));
+    const long text = s.child(added, "IBTextStatic");
+    if (text < 0) return -1;
+    s.set(added, "id", id);
+    s.set(added, "glyph", glyph);
+    s.set(size_t(text), "string", title);
+    return long(added);
+}
+
+// Adds the distance rows and their heading to one of the two graphics menus (motorhome, pause), and gives
+// every row its slot number again.
 bool add_distance_rows(States& s, size_t generic) {
     auto value = [&](long a) -> const std::string& { return s.strings[s.attrs[a]]; };
     for (const DistanceRow& row : kDistanceRow) {
-        std::vector<uint32_t> list = s.children(generic);
-        const auto model = std::find_if(list.begin(), list.end(), [&](uint32_t item) {
-            const long id = s.attr(item, "id");
-            return id >= 0 && value(id) == row.after;
-        });
-        if (model == list.end()) return false;
-        const auto place = uint32_t(model - list.begin()) + 1;
-        list.insert(model + 1, *model);
-        s.nodes[6 * generic + 5] = s.copy_nodes(list);
-        s.nodes[6 * generic + 4] += 1;
-        const uint32_t added = s.nodes[6 * generic + 5] + place;
-        s.nodes[6 * added + 5] = s.copy_nodes(s.children(added));
-        const long title = s.child(added, "IBTextStatic"), combo = s.child(added, "IBHWConfigBasedCombo");
+        const long added = add_item(s, generic, row.after, row.after, row.item, row.title_id);
+        const long combo = added < 0 ? -1 : s.child(size_t(added), "IBHWConfigBasedCombo");
         const long flow = s.child(generic, "itemflow");
-        if (title < 0 || combo < 0 || flow < 0) return false;
-        s.set(added, "id", row.item);
-        s.set(title, "string", row.title_id);
-        s.set(combo, "data", row.data);
+        if (combo < 0 || flow < 0) return false;
+        s.set(size_t(combo), "data", row.data);
         // The order for the pad: one id per line.
         std::string order = s.strings[s.nodes[6 * flow + 1]];
         const size_t line = order.find(std::string(row.after) + "\r\n");
@@ -283,7 +305,9 @@ bool add_distance_rows(States& s, size_t generic) {
         order.insert(line + std::strlen(row.after), std::string("\r\n") + row.item);
         s.nodes[6 * flow + 1] = s.sid(order);
     }
-    // Slots: in the order they had, a new row right behind its model.
+    // The pad skips a heading, so it is not in the order.
+    if (add_item(s, generic, kHeadingModel, kDistanceRow[0].after, kHeadingItem, kHeadingTitle) < 0) return false;
+    // Slots: in the order they had, a new item right behind the one it came after.
     std::vector<std::pair<int, uint32_t>> rows;
     for (const uint32_t item : s.children(generic))
         if (const long g = s.attr(item, "glyph"); g >= 0 && value(g).find(".root.library") != std::string::npos)
@@ -501,6 +525,7 @@ void install_distance_options(const std::string& saved) {
     if (!install_distance_rows()) return;
     for (size_t i = 0; i < copies.size(); ++i) vfs::set_override(patches[i].rel, copies[i]);
     for (const DistanceRow& row : kDistanceRow) g_distance_texts.emplace_back(row.title_id, rt::guest_strdup(row.title));
+    g_distance_texts.emplace_back(kHeadingTitle, rt::guest_strdup(kHeadingText));
     for (int level = 0; level < kDistanceLevels; ++level)
         g_distance_texts.emplace_back(distance_label_id(level),
                                       rt::guest_strdup(std::to_string(kDistanceScale[level]) + (level ? "x" : "x (vanilla)")));

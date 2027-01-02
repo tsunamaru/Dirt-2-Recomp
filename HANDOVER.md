@@ -172,7 +172,8 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   - Menu: `patch_distance_rows` adds the rows to both graphics screens of `states.bin`
     (motorhome, pause), `shims/frontend/distance_rows.cpp` their settings. They are saved as
     `<shadow_distance level>` and `<groundcover_distance level>` (0 to 4) in the game's own
-    file. The menus take 30 rows; more were not tried.
+    file. All rows for distances are under RENDER OPTIONS, a copy of the heading "Detail"
+    (user request). The menus take 31 rows; more were not tried.
   - Checked on Windows: both menus, live change in a race, night, replays, cockpit, DX9, and
     the rows with the MetalFX row forced on. Shadows at 16x against 1x at 132 places in
     Croatia, Morocco, Malaysia and Utah: no stretch without shadows left. Grass on nine more
