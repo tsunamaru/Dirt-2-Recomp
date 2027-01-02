@@ -4,7 +4,8 @@
 
 namespace shim {
 
-// The graphics options SHADOW DISTANCE and GROUND COVER DISTANCE (misc/draw_distance.h).
+// The graphics options SHADOW DISTANCE, GROUND COVER DISTANCE and LOD DISTANCE
+// (misc/draw_distance.h).
 struct DistanceRow {
     const char* category;  // in hardware_settings_options.xml
     const char* element;   // in the saved settings: <element level="0" />
@@ -15,7 +16,7 @@ struct DistanceRow {
     const char* item;      // its own id there
     void (*set_level)(int);
 };
-constexpr int kDistanceRows = 2;
+constexpr int kDistanceRows = 3;
 extern const DistanceRow kDistanceRow[kDistanceRows];
 
 // Gives the menus the settings for the rows; false if this game file is not the known one.

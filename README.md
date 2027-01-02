@@ -143,9 +143,9 @@ The game shows them when the first controller is a PlayStation one as it starts.
 
 A macOS build shows keyboard icons while no controller is connected. If you connect one after your profile has loaded, choose its preset under **Options → Controls → Choose preset**: the game links controllers only when it loads the profile. Reconnecting one works without that.
 
-### Shadow and ground cover distance
+### Shadow, ground cover and LOD distance
 
-**Options → Graphics**, in the motorhome and in the pause menu, ends with two rows the original doesn't have. They multiply the game's own distances, which even its Ultra preset doesn't change.
+**Options → Graphics**, in the motorhome and in the pause menu, ends with three rows the original doesn't have. They multiply the game's own distances, beyond what its Ultra preset offers.
 
 | | 1x (vanilla) | 2x | 4x | 8x | 16x |
 |---|---|---|---|---|---|
@@ -153,11 +153,16 @@ A macOS build shows keyboard icons while no controller is connected. If you conn
 | **Shadow distance:** they start to fade at | 27 m | 43 m | 75 m | 139 m | 267 m |
 | **Ground cover distance:** plants | 45 m | 90 m | 180 m | 360 m | 720 m |
 | **Ground cover distance:** grass, by track | 100–250 m | 200–500 m | 400–1000 m | 800–2000 m | 1600–4000 m |
+| **LOD distance:** full detail of a typical object or tree | 43 m | 86 m | 172 m | 344 m | 688 m |
+| **LOD distance:** it disappears at | 400–500 m | 800–1000 m | 1600–2000 m | 3200–4000 m | 6400–8000 m |
+| **LOD distance:** best model of the opponents' cars | 50 m | 100 m | 200 m | 400 m | 800 m |
 
 - **Shadow distance** works once you leave the menu; after a change during a race, some distant trees get theirs only on the next track. The shadow map grows with the distance, so shadows stay as sharp up to 8x and are half as sharp at 16x. With **Shadows** on High it takes 128 MB of graphics memory at 4x and 512 MB from 8x on. It grows less with DX9 and on phones and the Switch, so shadows there get coarser earlier.
 - **Ground cover distance** counts from the next track on, and needs **Ground cover** switched on. Like in the original it fades in over the distance. One view has room for 50,000 pieces of grass: in a few very open places (Morocco, China) grass therefore ends earlier at 8x and 16x, also with a fade. How far it can be seen at all depends on the track, so 8x and 16x often look the same.
 - With **DX9**, a game started at 1x keeps the original's room for 10,000 pieces. Restart it after raising the ground cover distance.
-- The presets leave both rows as they are.
+- **LOD distance** (level of detail) counts from the next track on. It covers objects, trees, cars and the detail of the track itself, and things too small to be drawn. The 1x values are those with **Objects**, **Trees** and **Distant vehicles** on Ultra; lower settings start closer. From 4x on it often looks the same. What a track hides on purpose, such as the next valley, stays hidden.
+- **LOD distance** at 16x costs about 0.1 to 0.3 ms a frame with DX11 and 1.6 ms with DX9 (RTX 3090 Ti, 3840x2160).
+- The presets leave the three rows as they are.
 
 ### Unlock code (for testing)
 

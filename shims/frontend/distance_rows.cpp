@@ -1,9 +1,9 @@
-// The settings behind two more rows of the graphics options, in the motorhome and in the
+// The settings behind three more rows of the graphics options, in the motorhome and in the
 // pause menu.
 //
 // A row of these menus names its setting ("pc_gfx_shadows"). The menu makes one object for
 // each of them when it opens, from a category of hardware_settings_options.xml, and
-// registers it under that name. This adds two such objects. The game then does the rest:
+// registers it under that name. This adds three such objects. The game then does the rest:
 // the row shows the category's options, and the chosen one goes into the saved settings.
 #include "distance_rows.h"
 
@@ -18,6 +18,8 @@ const DistanceRow kDistanceRow[kDistanceRows] = {
     {"groundCoverDistance", "groundcover_distance", "pc_gfx_ground_cover_distance",
      "lng_ground_cover_distance_combo_title", "GROUND COVER DISTANCE", "item_27", "item_28",
      set_ground_cover_distance},
+    {"lodDistance", "lod_distance", "pc_gfx_lod_distance", "lng_lod_distance_combo_title", "LOD DISTANCE", "item_28",
+     "item_29", set_lod_distance},
 };
 
 namespace {

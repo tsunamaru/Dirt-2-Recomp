@@ -25,9 +25,10 @@
 // motorhome: 138 fps on high, 52 on ultra), so there system/hardware_settings_options.xml
 // loses the option, and the ultra detail preset and saved settings get high instead.
 //
-// SHADOW DISTANCE and GROUND COVER DISTANCE: two rows more, after the other settings
-// (distance_rows.h). system/states.bin gets the rows, hardware_settings_options.xml their
-// options, and the first-run and saved settings the default.
+// SHADOW DISTANCE, GROUND COVER DISTANCE and LOD DISTANCE: three rows more, after the
+// other settings (distance_rows.h). system/states.bin gets the rows,
+// hardware_settings_options.xml their options, and the first-run and saved settings the
+// default.
 //
 // PlayStation button icons: a build with the player's own PS3 disc copy
 // (DIRT2_PS3_DIR) has playstation_buttons.bin next to the executable, written by

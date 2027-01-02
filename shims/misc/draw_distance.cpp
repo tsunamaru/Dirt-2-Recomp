@@ -1,4 +1,5 @@
-// Shadows and ground cover that reach further than the game's own settings allow.
+// Shadows, ground cover and detailed models that reach further than the game's own
+// settings allow.
 //
 // Shadows: the sun's shadows come from two shadow maps around the camera, the near one
 // for 14 m and the far one for 80 m, and already fade out from 27 m on. No setting changes
@@ -12,6 +13,13 @@
 //     room for it has to grow too, or it ends at the same place from 2x on, without a fade
 //   - modelled plants, which appear between 45 and 25 m on every track; the game's file
 //     for other distances is on none of them
+//
+// Levels of detail (LOD) come from four places, each with its own distances:
+//   - objects and trees, for every type of them in three steps, at the last of which they
+//     disappear; more of them need more room, or all of a type are missing
+//   - the track itself, with one distance for each of its sections
+//   - cars, which also limit how many of them use each model
+//   - everything small: it disappears below a size on the screen
 //
 // All of it goes through the game's vtables, so nothing has to be lifted again.
 #include "draw_distance.h"
@@ -32,7 +40,14 @@
 namespace shim {
 namespace {
 
-std::atomic<int> g_shadow_level{0}, g_ground_level{0};
+std::atomic<int> g_shadow_level{0}, g_ground_level{0}, g_lod_level{0};
+std::atomic<int> g_track_lod_level{0};  // what the track was loaded with
+
+uint32_t call_method(X86* c, uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args) {
+    c->ecx = object;
+    rt::invoke(c, rd32(rd32(object) + slot), args, true);
+    return c->eax;
+}
 
 // ---- shadows ----
 
@@ -137,44 +152,123 @@ void RECOMP_FN shadow_frame(X86* c) {
     if (level && rd32(shadows + kViewInUse) != kGarageView) restore_near_depth(shadows, further);
 }
 
-// Trees and track objects have room for a fixed number of them in each map, by track
+// ---- cars ----
+
+// carlodsettings.xml, read once as the game starts: for each option of Distant vehicles how
+// many cars may use each model, and up to which distance. The last row is the motorhome's.
+constexpr uint32_t kCars = 0x01516F14;  // pointer to them
+constexpr uint32_t kCarCounts = 0x1B94, kCarDistances = 0x1CB4;
+constexpr uint32_t kCarValues = 8 * 8;  // without the last row
+constexpr uint32_t kCarsInRace = 8;
+
+void scale_cars(int level) {
+    struct Value {
+        uint32_t count;
+        float distance;
+    };
+    static std::vector<Value> vanilla;  // only the thread that loads tracks comes here
+    const uint32_t cars = rd32(kCars), scale = kDistanceScale[level];
+    if (!cars) return;
+    for (uint32_t i = 0; vanilla.size() < kCarValues; ++i)
+        vanilla.push_back({rd32(cars + kCarCounts + 4 * i), rdf32(cars + kCarDistances + 4 * i)});
+    for (uint32_t i = 0; i < kCarValues; ++i) {
+        const Value& v = vanilla[i];
+        wr32(cars + kCarCounts + 4 * i, std::max(v.count, std::min(v.count * scale, kCarsInRace)));
+        wrf32(cars + kCarDistances + 4 * i, v.distance * float(scale));
+    }
+}
+
+// ---- objects and trees ----
+
+// Trees and track objects have room for a fixed number of them in each pass, by track
 // (tree_system_settings.xml, ornament_system_settings.xml).
 constexpr uint32_t kTreesFile = 0x008CB4E0, kTreesFileSlot = 0x0133877C;      // thiscall (plugin, file)
 constexpr uint32_t kObjectsFile = 0x008D57D0, kObjectsFileSlot = 0x01338724;  // the same
 constexpr uint32_t kFileName = 0x8, kPluginSystem = 0x98;
-constexpr uint32_t kMaxRoomScale = 16;
+constexpr uint32_t kFileKind = 0x4;  // method of a file: "xml" or "binary" as it is read
 
-struct RoomTable {
-    uint32_t entries, count, size;  // fields of the system, and the size of an entry
-    uint32_t far_map[2];            // fields of an entry
+struct System {
+    uint32_t rooms, room_count, room_size;  // fields of the system, and the size of an entry
+    uint32_t passes;                        // in an entry; trees have them twice, as models and as flat pictures
+    uint32_t types, type_count, items;      // fields of the system
 };
-constexpr RoomTable kTreeRoom = {0x180, 0x184, 0x78, {0x28, 0x54}};
-constexpr RoomTable kObjectRoom = {0x468, 0x46C, 0x50, {0x28, 0x28}};
+constexpr System kTrees = {0x180, 0x184, 0x78, 11, 0x160, 0x174, 0x1D0};
+constexpr System kObjects = {0x468, 0x46C, 0x50, 12, 0x24, 0x38, 0x3C4};
+constexpr uint32_t kFirstRoom = 0x20, kFarMapPass = 2;
 
-bool is_file(uint32_t file, const char* name) {
-    const uint32_t text = file ? rd32(file + kFileName) : 0;
-    return text && std::strcmp(reinterpret_cast<const char*>(rt::host_ptr(text)), name) == 0;
+// The distance at which a type disappears. Its other two are kept as parts of this one.
+constexpr uint32_t kTypeSize = 0x170, kTypeRange = 0x30;
+
+bool is_text(uint32_t text, const char* wanted) {
+    return text && std::strcmp(reinterpret_cast<const char*>(rt::host_ptr(text)), wanted) == 0;
 }
 
-void load_settings(X86* c, uint32_t original, const RoomTable& table) {
-    const uint32_t plugin = c->ecx, file = rd32(c->esp + 4);
-    const bool settings = is_file(file, "system_settings");
-    rt::lookup(original)(c);
-    const uint32_t system = rd32(plugin + kPluginSystem);
-    const int level = g_shadow_level;
-    if (!settings || !system || level == 0) return;
-    const uint32_t scale = std::min(kDistanceScale[level] * kDistanceScale[level], kMaxRoomScale);
-    const uint32_t entries = rd32(system + table.entries);
-    for (uint32_t i = 0, n = entries ? rd32(system + table.count) : 0; i < n; ++i) {
-        const uint32_t entry = entries + i * table.size;
-        wr32(entry + table.far_map[0], rd32(entry + table.far_map[0]) * scale);
-        if (table.far_map[1] != table.far_map[0])
-            wr32(entry + table.far_map[1], rd32(entry + table.far_map[1]) * scale);
+// With the distance, the area in view grows by its square, up to all there is. DX9 takes
+// time for the whole room, used or not.
+void enlarge_rooms(uint32_t system, const System& fields) {
+    const int lod = g_track_lod_level, far_map = std::max(lod, int(g_shadow_level));
+    const uint32_t most = 2 * rd32(system + fields.items) + 1;  // two levels overlap, and the last place stays free
+    const uint32_t entries = rd32(system + fields.rooms);
+    for (uint32_t i = 0, n = entries ? rd32(system + fields.room_count) : 0; i < n; ++i) {
+        const uint32_t rooms = entries + i * fields.room_size + kFirstRoom;
+        for (uint32_t k = 0; k < (fields.room_size - kFirstRoom) / 4; ++k) {
+            const uint32_t room = rd32(rooms + 4 * k);
+            const uint32_t scale = kDistanceScale[k % fields.passes == kFarMapPass ? far_map : lod];
+            wr32(rooms + 4 * k, std::max(room, std::min(room * scale * scale, most)));
+        }
     }
 }
 
-void RECOMP_FN trees_file(X86* c) { load_settings(c, kTreesFile, kTreeRoom); }
-void RECOMP_FN objects_file(X86* c) { load_settings(c, kObjectsFile, kObjectRoom); }
+void load_file(X86* c, uint32_t original, const System& fields) {
+    const uint32_t plugin = c->ecx, file = rd32(c->esp + 4), system = rd32(plugin + kPluginSystem);
+    const uint32_t name = rd32(file + kFileName);
+    const bool settings = is_text(name, "system_settings") && is_text(call_method(c, file, kFileKind, {}), "xml");
+    const bool list = is_text(name, "instance_list");  // makes the types, once the files for it are there
+    const uint32_t known = system ? rd32(system + fields.type_count) : 0;
+    c->ecx = plugin;
+    rt::lookup(original)(c);
+    if (!system || !(settings || list)) return;
+
+    const int level = g_track_lod_level = int(g_lod_level);
+    const uint32_t types = rd32(system + fields.types), count = rd32(system + fields.type_count);
+    if (settings) scale_cars(level);
+    if (settings ? known != 0 : count > known) enlarge_rooms(system, fields);  // with the second of the two files
+    for (uint32_t i = known; i < count; ++i) {
+        const uint32_t range = types + i * kTypeSize + kTypeRange;
+        wrf32(range, rdf32(range) * float(kDistanceScale[level]));
+    }
+}
+
+void RECOMP_FN trees_file(X86* c) { load_file(c, kTreesFile, kTrees); }
+void RECOMP_FN objects_file(X86* c) { load_file(c, kObjectsFile, kObjects); }
+
+// ---- the track ----
+
+// Each section of a track has the distance at which its surface changes to simple pieces,
+// 40 to 400 m, and the one at which it ends (route_overrides.xml). The surface asks for
+// each piece how much to show of both kinds; here it comes closer by what the first
+// distance grows. Beyond the second one nothing changes, so what the track hides stays so.
+constexpr uint32_t kSurfaceParts = 0x00D59E10, kSurfacePartsSlot = 0x01365EC8;  // thiscall (surface, distance, zoom, 2 results)
+constexpr uint32_t kSurfaceZoom = 0x5814, kSurfaceLod = 0x5818, kSurfaceEnd = 0x5820;
+
+void RECOMP_FN surface_parts(X86* c) {  // the game's worker threads come here
+    const uint32_t surface = c->ecx, argument = c->esp + 4;
+    const float added = rdf32(surface + kSurfaceLod) * float(kDistanceScale[g_track_lod_level] - 1);
+    const float distance = rdf32(argument) / rdf32(surface + kSurfaceZoom) * rdf32(argument + 4);
+    if (added > 0.0f && distance > 0.0f && distance <= rdf32(surface + kSurfaceEnd))
+        wrf32(argument, rdf32(argument) * std::max(distance - added, 0.0f) / distance);
+    rt::lookup(kSurfaceParts)(c);
+}
+
+// The section also has the size, as a part of the distance, below which things disappear.
+constexpr uint32_t kSectionFrame = 0x00CD2A20, kSectionFrameSlot = 0x0135E1A0;  // thiscall (track, x)
+constexpr uint32_t kSmallestSize = 0x778;  // field; the render thread passes it on later in the frame
+
+void RECOMP_FN section_frame(X86* c) {
+    const uint32_t smallest = c->ecx + kSmallestSize;
+    rt::lookup(kSectionFrame)(c);
+    if (const int level = g_track_lod_level) wrf32(smallest, rdf32(smallest) / float(kDistanceScale[level]));
+}
 
 // ---- grass ----
 
@@ -228,12 +322,6 @@ constexpr float kRangePerSecond = 8.0f;  // part of the way to a new range
 
 uint32_t g_main_view = 0, g_view_items = kViewItems, g_view_zones = kViewZones;  // and what it has room for
 float g_view_range = 0.0f, g_shown_range = 0.0f;  // the track's range, and the one in use
-
-uint32_t call_method(X86* c, uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args) {
-    c->ecx = object;
-    rt::invoke(c, rd32(rd32(object) + slot), args, true);
-    return c->eax;
-}
 
 // All views draw their pieces with one index list, 16 bits wide and for 10922 pieces.
 bool lengthen_indices(X86* c, uint32_t system) {
@@ -393,6 +481,7 @@ void RECOMP_FN plants_ready(X86* c) {
 
 void set_shadow_distance(int level) { g_shadow_level = std::clamp(level, 0, kDistanceLevels - 1); }
 void set_ground_cover_distance(int level) { g_ground_level = std::clamp(level, 0, kDistanceLevels - 1); }
+void set_lod_distance(int level) { g_lod_level = std::clamp(level, 0, kDistanceLevels - 1); }
 
 void install_draw_distance() {
     const struct {
@@ -401,7 +490,8 @@ void install_draw_distance() {
     } hooks[] = {{kShadowFrameSlot, kShadowFrame, shadow_frame}, {kTreesFileSlot, kTreesFile, trees_file},
                  {kObjectsFileSlot, kObjectsFile, objects_file}, {kGrassFileSlot, kGrassFile, grass_file},
                  {kPlantsReadySlot, kPlantsReady, plants_ready}, {kNewViewSlot, kNewView, new_view},
-                 {kFillViewSlot, kFillView, fill_view}};
+                 {kFillViewSlot, kFillView, fill_view}, {kSurfacePartsSlot, kSurfaceParts, surface_parts},
+                 {kSectionFrameSlot, kSectionFrame, section_frame}};
     for (const auto& h : hooks)
         if (rd32(h.slot) != h.original) {
             rt::log("draw distance: unchanged, vtable slot 0x%08X holds 0x%08X", h.slot, rd32(h.slot));

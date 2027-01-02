@@ -105,6 +105,37 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   the fix and with 12,000 changes during a walk. Not run on a Mac yet.
   Four new functions in `hooks.txt`: **lift again before building**. CMake says so now when
   the lifted code lacks a hook (`recomp lift` lists them in `funcs.h`).
+- Graphics option LOD DISTANCE, 1x (vanilla) to 16x, one row for all four systems below as the
+  user asked; from the next track on (`shims/misc/draw_distance.cpp`, vtable slots, no new lift;
+  saved as `<lod_distance level>`):
+  - Objects and trees (systems at 0x01515FC8 and 0x01516A2C): `ornament_attributes.xml` and
+    `tree_attributes.xml` of the route give each type three distances, typically 30/80/400 m and
+    30/100/500 m; types without an entry take the system's defaults. At the last one the type
+    disappears. The game keeps the other two as parts of it (1 - d/last), so only the last one
+    (type +0x30) is multiplied, as `instance_list` makes the types. The options Objects and
+    Trees (0.5 to 1.5) only move the two changes of model, never the end.
+  - Room for them in each pass: `tree_system_settings.xml`, `ornament_system_settings.xml`. A
+    type that no longer fits is missing as a whole. At 8x Morocco needed 1216 places of 700. The
+    room grows with the square of the step, up to twice what the track has. The same code makes
+    the room in the far shadow map for SHADOW DISTANCE.
+  - The track's surface: `track_lod_dist` of each section in `route_overrides.xml`, 40-400 m.
+    Worker threads ask for it (00D59E10) and can do so while the render thread updates the
+    section, so nothing is written there: the hook brings the piece nearer instead. Pieces past
+    the section's `track_cull_dist` stay hidden.
+  - Smallest size on the screen (`main_obj_size`, track +0x778): divided by the step, or small
+    things still end where they did.
+  - Cars: `cars/carlodsettings.xml`, read once as the game starts, into the object at
+    0x01516F14: how many cars may use each model (+0x1B94) and up to where (+0x1CB4), 9 rows of 8
+    for the values of Distant vehicles, in races and replays; the last one is the motorhome's
+    and stays. Both grow, the counts up to 8.
+  - Not covered: the crowd, and how far the track itself is drawn.
+  - Checked on Windows: both menus, also with the MetalFX row; distances multiplied exactly
+    once on nine track loads with changing steps; Croatia, Morocco, China and London at 16x
+    against 1x, nothing missing or odd. User, driving: 2x already covers every change of model
+    they had noticed before. Cost at 16x, RTX 3090 Ti at 3840x2160: 0.1 ms in Morocco, 0.3 ms
+    with eight cars in Shibuya; 1.6 ms with DX9 in Croatia (0.5 ms of it for the larger room,
+    the rest for more draws). Still pictures hardly differ from 4x on.
+    Not run: Mac, iOS, Android, Switch.
 - Graphics options SHADOW DISTANCE and GROUND COVER DISTANCE, 1x (vanilla) to 16x (user
   report: shadows and grass appear right in front of the car on any setting; steps and place
   at the end of the list as the user asked). No setting of the original covers them
@@ -141,7 +172,7 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
   - Menu: `patch_distance_rows` adds the rows to both graphics screens of `states.bin`
     (motorhome, pause), `shims/frontend/distance_rows.cpp` their settings. They are saved as
     `<shadow_distance level>` and `<groundcover_distance level>` (0 to 4) in the game's own
-    file. The menus take 29 rows; more were not tried.
+    file. The menus take 30 rows; more were not tried.
   - Checked on Windows: both menus, live change in a race, night, replays, cockpit, DX9, and
     the rows with the MetalFX row forced on. Shadows at 16x against 1x at 132 places in
     Croatia, Morocco, Malaysia and Utah: no stretch without shadows left. Grass on nine more
