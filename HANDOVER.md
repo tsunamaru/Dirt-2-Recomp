@@ -37,6 +37,25 @@ LLVM Clang with MinGW-w64 headers and libraries (`windows-x64` preset,
 - Runtime: guest memory, threads, SEH frames, crash reports, file access
   (`tests/windows`). Host: `sdl_main.cpp`, `platform/windows/services.cpp`.
 - D3D11 (default) and D3D9 bridges call the system's own DLLs; no DXVK.
+- Profiles of the original game are offered for import while the port has none
+  (`platform::offer_save_import`, `platform/windows/import_saves.cpp`): before the game
+  starts, in a Windows dialog that lists them. The save format is the same.
+  - Only the 24-byte header before a file's data goes through `XLiveProtectData`. With the
+    real GFWL it is encrypted (376 bytes in the user's saves), and the port would call the
+    profile corrupt. The import writes a new header: all the game checks there is the
+    version and a sum of the data.
+  - The data is AES-256 (ECB, 1024 bytes at a time), with a key the import reads from the
+    game's program file. `QEHGIXXYKM` in each save folder holds what the lists show: name,
+    progress, time of the last save.
+  - The game opens the profile with the latest such time; file times and folder numbers do
+    not matter. If that one is at the start of its career, the game goes straight to its
+    first event, and Change profile is out of reach. So the import asks which one to open,
+    and gives that copy the current time.
+  - This window and the one for names are dark when Windows' setting for apps is
+    (`dark_colors` in `platform/windows/services.cpp`). That needs version 6 of the common
+    controls, from the manifest.
+  - Checked with the user's saves, encrypted (level 78, 98%) and plain ones: they load and
+    save from the menu, and the chosen one opens. Not checked: an imported ghost in a race.
 - Checked by scripted runs (`DIRT2_INPUT_SCRIPT`): title, new profile, save and
   reload, career hub, and a Battersea race in 1080p on an RTX 3090 Ti: 100-150 fps
   on D3D11, 50-110 on D3D9 (faster since, see below). `DIRT2_D3D9_TESTS`: 46 of 46 pass on its driver.

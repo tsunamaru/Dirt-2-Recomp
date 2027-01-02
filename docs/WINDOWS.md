@@ -59,6 +59,11 @@ time, then asks.
 
 - **Saves, settings and logs:** `%LOCALAPPDATA%\Dirt2Recomp` (`DIRT2_DATA_DIR`
   overrides it). `dirt2.log` is this run, `dirt2.prev.log` the one before.
+- **Profiles from the original game:** while the port has no profile, it looks in
+  `Documents\My Games\DiRT2` at each start and offers to import what it finds: all
+  profiles and the ghosts of the best laps, but not the graphics settings. It copies them;
+  the original's files stay as they are. With several profiles, it asks which one the game
+  should open. Saves that Games for Windows LIVE encrypted work too. `DIRT2_IMPORT_SAVES=0` never asks, for scripted runs.
 - **Window:** borderless fullscreen; `DIRT2_WINDOWED=1` keeps a normal window. The
   resolution menu lists scales of the desktop's size, and Windows stretches the
   result to the window.

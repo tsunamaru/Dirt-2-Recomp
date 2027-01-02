@@ -105,6 +105,10 @@ void metal_hud_frame();
 void* native_window(Window w);
 // Gives a new window the icon set by set_app_icon.
 void apply_app_icon(Window w);
+// While save_dir holds no profile and the original game's folder in Documents does, asks
+// whether to copy them over. Main thread, before the game starts. DIRT2_IMPORT_SAVES=0
+// never asks (scripted runs).
+void offer_save_import(const std::string& save_dir);
 #endif
 
 }  // namespace platform

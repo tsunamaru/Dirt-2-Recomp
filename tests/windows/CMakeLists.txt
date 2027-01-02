@@ -49,3 +49,12 @@ target_compile_options(lan_link PRIVATE -Wall -Wextra)
 target_link_libraries(lan_link PRIVATE ws2_32 iphlpapi)
 add_test(NAME lan_link COMMAND lan_link)
 set_tests_properties(lan_link PROPERTIES TIMEOUT 60 RUN_SERIAL ON)
+
+# Taking over the original game's profiles.
+add_executable(import_saves test_import_saves.cpp "${_root}/platform/windows/import_saves.cpp"
+  "${_root}/platform/windows/dirt2.rc")
+target_include_directories(import_saves PRIVATE "${_root}")
+target_compile_options(import_saves PRIVATE -Wall -Wextra)
+target_link_libraries(import_saves PRIVATE bcrypt)
+add_test(NAME import_saves COMMAND import_saves)
+set_tests_properties(import_saves PROPERTIES TIMEOUT 30)

@@ -1030,6 +1030,7 @@ int main(int argc, char** argv) {
     switch_platform::start_dx11_startup_watchdog();
 #endif
 #if defined(SDL_PLATFORM_WINDOWS)
+    platform::offer_save_import(g_saves_dir);
     rt::start_host_thread("game main", game_main, nullptr, 256u << 20);
 #else
     pthread_attr_t attr;
